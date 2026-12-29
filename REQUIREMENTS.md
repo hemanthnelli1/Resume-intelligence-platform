@@ -1,3 +1,5 @@
+> Historical document for the first release. See the [current redesign review](REDESIGN_REVIEW.md) and [test report](TEST_REPORT.md) for current behavior.
+
 # Requirements and verification matrix
 
 The section numbers follow the supplied NEXHEM brief. Each row groups the related acceptance criteria. **Checked** means the stated workflow was exercised. **Partial** identifies narrower implementation or verification. Neither label certifies a production release. B = [backend tests](tests/test_platform.py), W = [browser tests](tests/workspace.spec.ts), D = [container smoke](tests/smoke.py), L = live integration, V = visual or code review. [Test report](TEST_REPORT.md) records the evidence and outstanding work.

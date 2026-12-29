@@ -1,3 +1,5 @@
+> Historical document for the first release. See the [current redesign review](REDESIGN_REVIEW.md) and [test report](TEST_REPORT.md) for current behavior.
+
 # Baseline audit · 806c531
 
 Inspected before the rebuild on feature/nexhem-career-os. The original Flask entry point, both inline Jinja templates, taxonomy, SQLite schema, dependency list, Render blueprint, Procfile and README were reviewed. screenshots/ holds four legacy captures. static/ and uploads/ have no application files.

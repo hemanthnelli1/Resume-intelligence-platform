@@ -4,7 +4,7 @@ One Flask service serves the Vite production build and same-origin APIs. React l
 
 ## Document lifecycle
 
-`POST /api/analyze` accepts multipart `name` plus `file` or `body`. The request reads a bounded buffer before Werkzeug closes the multipart stream. Server-sent JSON events precede validation, extraction, heading detection, entity detection, skill normalization, indexing, scoring, graph construction and storage. The terminal event contains `version` or `error`. A pending event is a worker heartbeat. There are no fabricated progress delays.
+`POST /api/analyze` accepts multipart `name` plus `file` or `body`. It also accepts `stage` (auto, graduate, professional, switcher), optional `jobDescription` and `jobTitle`. In standalone mode without a job description it clears the selected target while keeping saved opportunities. An inline job and the analyzed version share a database transaction. The request reads a bounded buffer before Werkzeug closes the multipart stream. Server-sent JSON events precede validation, extraction, heading detection, entity detection, skill normalization, indexing, scoring, graph construction and storage. The terminal event contains `version` or `error`. A pending event is a worker heartbeat. There are no fabricated progress delays.
 
 A two-thread executor handles extraction and indexing. A semaphore allows six running or queued tasks. A lock serializes PyMuPDF calls. The request owns its transaction. Storage occurs only after the pipeline has computed results. Cancel closes the stream and cancels queued work where possible. A running parser or request already committing may finish. Check history before retrying. This queue is process-local and restarts lose in-flight work.
 
@@ -12,16 +12,21 @@ PDFs support up to 30 pages. PDF previews are JPEG renders, with analysis highli
 
 ## Calculations
 
-The resume estimate is the rounded weighted mean of four rounded 0–100 subscores. `SCORE_WEIGHTS` accepts a JSON object with the four names and positive weights. Each snapshot records its own weights.
+The current scoring version is `ATS-2.0`. The following rules evaluate the readable text, independently of any job or AI provider. Each category rounds its earned points once. The final estimate is the sum of the earned points.
 
-| Dimension | Default weight | Measurement |
+| Category | Default points | Checks |
 | --- | ---: | --- |
-| Structure | 30 | Fraction of education, skills, experience or internships, and projects with content |
-| Parsing | 20 | Fraction of extracted content lines without replacement characters, lengthy unbroken strings or column markers |
-| Evidence | 30 | Fraction of eligible experience, achievement and project statements with recognized units or scale. No eligible lines earn zero points and display a dash. |
-| Clarity | 20 | Fraction of lines without repetition, vague wording, weak openings, unsupported superlatives or bullet-style issues |
+| Parsing | 25 | 12 times the fraction remaining after subtracting four times the flagged line fraction, floored at zero. Award 8 for recognizable sections and 5 for at least three content lines. Risk signals include broken characters, very long tokens and column markers. |
+| Structure | 20 | Award 5 for contact details, 5 for a populated skills heading, 4 for education or certification and 6 for work, projects, internships or achievements. |
+| Skills | 20 | Award 10 for vocabulary matches and 10 for a skill mentioned in work or project evidence. These are mentions. Proficiency requires independent review. |
+| Evidence | 25 | Award 10 for a contribution with four or more words, 5 for a recognized action opening and up to 10 proportionally for statements with recognized measures. Graduates and career changers have a target of one measured example. Experienced professionals have a target of two. |
+| Clarity | 10 | Multiply 10 by the remaining fraction after subtracting twice the flagged line fraction, floored at zero. Flags include duplicate text, weak openings, vague claims, repeated words, mixed bullets and long sentences. |
 
-A project line is a claim, not a count of independent projects. Section and language heuristics are English-centric. X-Ray confidence is categorical rule confidence. The estimate does not reproduce an employer's screening process.
+An automatic stage is a labeled inference. With an education, project or internship section and no work history, the default is graduate. Otherwise it is professional. A user can override that choice. The weighted deductions for each rule are divided among matching issues with cumulative rounding so they reconcile to the category loss. An issue can be advisory with zero points. A deduction describes the current score. Only rescoring can measure the effect of an edit.
+
+`SCORE_WEIGHTS` can override the five positive integer weights if they total 100. Saved analyses include their rubric, stage, weights, reasons and affected lines. The simulator runs the very same `diagnose` function without writes. For a legacy snapshot it recalculates the baseline using the same new rubric as the preview and leaves the saved record untouched. Restore always creates a new text snapshot.
+
+The vocabulary, headings, action verbs and grammar checks are English-centric heuristics. The report cannot predict an employer's screening decision. A missing term means that the current extraction did not substantiate it.
 
 Job relevance uses matched skill weight divided by total detected job skill weight. Required or unspecified terms count twice and preferred terms once. Coverage uses unweighted unique skills. No recognized skills yields a missing value. Keyword overlap, vector cosine and the capped ratio of explicitly stated years are separate. The years signal uses the largest stated duration on each side and can misread unrelated durations. A suggested prerequisite never counts as a match. What-if calculations use additional detected skills only for the scenario.
 
@@ -46,6 +51,11 @@ Resume graph nodes reference source line numbers. Curves connect same-line skill
 Legacy `resume_ai.db` has no account references and is neither served nor read by the new app. Keep a private backup. A later schema revision requiring column changes needs a new explicit migration before deployment.
 
 ## API reference
+
+- `POST /api/preview` validates and extracts one multipart file without saving it. It requires a signed session.
+- `POST /api/simulate` accepts a version ID and candidate text. It checks ownership and returns the comparable original and preview scores.
+- `POST /api/example` accepts bounded synthetic resume and job text with CSRF protection. It runs the production rules without creating a record.
+
 
 All API paths below start with `/api/`. First GET `bootstrap` and keep the session cookie. Echo the returned `csrf` value in `X-CSRF` on every mutation. Authentication rotates the token. JSON is the default input. Streaming POSTs use fetch and `text/event-stream`. Check the final event even for HTTP 200.
 

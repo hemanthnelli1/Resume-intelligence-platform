@@ -1,6 +1,6 @@
-# HEMIX AI
+# HEM AI
 
-HEMIX stands for Hemanth's Extended Machine Intelligence Experience.
+HEM AI is the dedicated career assistant inspired by Hemanth Nelli.
 
 ## Prior failure
 
@@ -21,3 +21,13 @@ The tool selector dispatches allowlisted, read-only server operations. The model
 Default retrieval uses normalized sparse token counts with additional normalized skill features. For semantic cosine, install `sentence-transformers` separately and set `SEMANTIC_MODEL` to a trusted preinstalled model directory or cached identifier. The server uses local files only. Leave the variable unset on small hosts. Save new snapshots after changing encoders. Long documents can exceed the encoder's input window. Embeddings remain local and are deleted with the snapshot. No vector database or paid provider is needed for local features.
 
 Gemini was exercised locally and Groq on Render using synthetic prompts. See [verification results](TEST_REPORT.md).
+
+## Structured editing and voice
+
+The Gemini integration uses HTTPS and the REST v1beta response schema for the single `revision` field. The application validates the shape, review limits, skill changes and metric placeholders locally for both providers. Gemini safety blocks and stream errors surface actionable messages. A truncated reply is never recorded as a completed answer. Evidence labels point to the source snapshot. A user must verify interpretations before acting on them.
+
+Use a server key with an appropriate spending policy. A successful call verifies availability for that request only. Quota and billing are account settings. See [Google's usage limits](https://ai.google.dev/gemini-api/docs/rate-limits) and [structured output guide](https://ai.google.dev/gemini-api/docs/structured-output). The current production configuration preserves Groq. A local test key does not imply a production Gemini credential.
+
+The assistant imports the Canvas renderer only with its page. During listening a browser AudioContext reads a microphone stream through an AnalyserNode. The sphere responds to RMS amplitude and the bars use frequency bins. Browser synthesis exposes start and end events. Speaking mode uses those events with a clearly labeled animation. No audio is recorded or forwarded by Flask. Browser speech recognition can use vendor infrastructure. The microphone starts on user action and releases on stop, error, navigation or document hiding. Text input remains available without audio.
+
+Native speech was chosen for its voice selection, low setup cost and device integration. A remote streaming TTS provider could supply audio samples for playback analysis but would require transferring answer text, managing another credential, budgeting for usage and waiting on the network. None was enabled.

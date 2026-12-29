@@ -4,7 +4,7 @@
 
 [Open NEXHEM on Render](https://resume-intelligence-platform.onrender.com/) · [Check deployment readiness](https://resume-intelligence-platform.onrender.com/ready)
 
-NEXHEM connects resume lines to projects, skills and target roles. Compare a job against a saved snapshot, test a hypothetical change, then decide which evidence to improve or practice. Resume analysis runs without an external AI key. HEMIX AI adds optional explanations and rewriting.
+NEXHEM connects resume lines to projects, skills and target roles. Compare a job against a saved snapshot, test a hypothetical change, then decide which evidence to improve or practice. Resume analysis runs without an external AI key. HEM AI adds optional explanations and rewriting.
 
 ![NEXHEM sample profile in dark mode](screenshots/nexhem-overview.png)
 
@@ -21,27 +21,29 @@ npm run build
 .venv\Scripts\python app.py
 ```
 
-On Linux and macOS substitute `.venv/bin/python`. Open [localhost:5000](http://127.0.0.1:5000). Select **Explore demo** for a temporary sample resume and job processed by the actual pipeline. **Launch workspace** starts an empty guest workspace. Choose **Sign in → Create account** for persistence. Guest records expire after 24 hours. Signing out erases a guest. Use Ctrl+K or Cmd+K to navigate, search resume lines or upload a new version.
+On Linux and macOS substitute `.venv/bin/python`. Open [localhost:5000](http://127.0.0.1:5000). Select **Explore full sample** for a temporary sample resume and job processed by the actual pipeline. **Analyze my resume** starts an empty guest workspace. Choose **Sign in → Create account** for persistence. Guest records expire after 24 hours. Signing out erases a guest. Use Ctrl+K or Cmd+K to navigate, search resume lines or upload a new version.
 
 For live frontend development, leave Flask running and start `npm run dev` in another terminal. With Docker and Compose, use `docker compose up --build` and open [localhost:8075](http://127.0.0.1:8075). Compose uses PostgreSQL. Standalone Flask uses a new SQLite file by default.
 
 ## Workspace
 
-| Area | Workflow |
+| Destination | Start here |
 | --- | --- |
-| Overview and Reports | Follow the weighted score, review actual evidence and export a JSON report or print to PDF. Missing values appear as dashes. |
-| Resume Laboratory | Drop a PDF, DOCX or UTF-8 text file up to 5 MB, or paste text. Inspect X-Ray flags and original PDF pages. Edit, reorder, undo, review an optional AI rewrite and save snapshots. Export TXT, DOCX or browser PDF. |
-| Career DNA | Filter, drag, inspect and export the evidence graph. Compare resume mentions with gaps, project signals, practice and learning. |
-| Job Intelligence and Career Multiverse | Save job descriptions, compare recognized requirements and simulate skills on eight example paths or a custom role. Scenarios never change stored qualifications. |
-| Project Proof | Inspect public GitHub metadata, languages, manifests, documentation and recent activity without executing code. |
-| Interview Arena | Practice five questions or end early. Review transcripts, explanation signals and previous scores. Use supported browser speech features or text. |
-| Skill Evolution and Toolkit | Create a roadmap, attach progress notes, prepare career materials, track applications and keep a journal. |
-| Resume Time Machine | Compare two snapshots against one role. Restore by creating a fresh text version. |
-| HEMIX AI and Settings | Opt into external assistance, choose whether to share context, check model availability, manage your profile and erase or export records. |
+| Overview | Review the estimated ATS score, up to three priorities, missing information and strengths. Expand a category to reconcile the points. Inspect source lines in Resume Review or export the JSON report. |
+| Resume Analyzer | Browse, drop or paste a resume. Preview PDF, DOCX and TXT extraction. Optionally enter a job description and specify career stage. |
+| Job Match | Check stated requirements, related foundations and unverified skills. The separate weighted job score counts required and unspecified skills twice. |
+| Resume Studio | Move sections, edit and undo, inspect a proposed rewrite and preview its effect using the saved rubric. Save a fresh analysis. Confirm facts before TXT, DOCX or browser PDF export. |
+| Career Intelligence | Expand the skill map or use its list. Explore roles and projects, build a roadmap, practice interviews, inspect public project files and track applications. |
+| HEM AI | Ask questions in a full conversation view. Opt in to external processing, choose context and chat retention, then type or dictate. Speech features depend on browser support. |
+| Analysis History | Compare or restore text from previous snapshots. Older reports keep their original scores. |
+| Settings | Manage theme, profile, consent, diagnostics, exports and deletion. |
+| Help and Feedback | Read guidance and open an issue without disclosing personal information. |
 
-[Landing](screenshots/nexhem-home.png) · [Resume Laboratory](screenshots/nexhem-laboratory.png) · [Light mode on mobile](screenshots/nexhem-mobile.png)
+[Landing](screenshots/nexhem-home.png) · [Upload](screenshots/nexhem-upload.png) · [X-Ray](screenshots/nexhem-laboratory.png) · [Studio](screenshots/nexhem-studio.png) · [Skill map](screenshots/nexhem-dna.png) · [Mobile](screenshots/nexhem-mobile.png)
 
-![Career DNA showing sample evidence](screenshots/nexhem-dna.png)
+![HEM AI with the audio visualization](screenshots/nexhem-hem-ai.png)
+
+See the [29-section review](REDESIGN_REVIEW.md) for decisions, evidence and outstanding limits. The [component notices](dist/assets/component-notices.txt) and [dependency notices](dist/assets/third-party-licenses.md) ship with the client.
 
 ## Architecture
 
@@ -54,9 +56,9 @@ flowchart LR
     Flask --> DB
     Flask -->|Public metadata| GitHub
     DB -->|Owned evidence| Retrieval
-    Retrieval -->|Opt-in context| HEMIX
-    HEMIX --> Gemini
-    HEMIX --> Groq
+    Retrieval -->|Opt-in context| HEM
+    HEM --> Gemini
+    HEM --> Groq
 ```
 
 Copy [.env.example](.env.example) to `.env` for local overrides. Set a stable random `SECRET_KEY` to preserve sessions across restarts. Provider keys belong only on the server. [AI integration](AI_INTEGRATION.md) covers discovery, retrieval and the old model error. [Architecture](ARCHITECTURE.md) describes endpoints, tables, matching, graph semantics and scoring. [Deployment](DEPLOYMENT.md) covers Docker, Render, persistence and migration. Read [Security](SECURITY.md) before exposing the service.
@@ -72,8 +74,8 @@ npm audit --audit-level=high
 .venv\Scripts\python -m pip_audit -r requirements.txt
 ```
 
-Playwright starts an isolated service on port 5076, uses installed Chrome locally and bundled Chromium in CI. With the local Compose stack running, execute `.venv\Scripts\python tests/smoke.py`. Tests use synthetic data. See [test report](TEST_REPORT.md), [audit](AUDIT.md) and [requirements matrix](REQUIREMENTS.md).
+Playwright starts an isolated service on port 5076, uses installed Chrome locally and bundled Chromium in CI. With the local Compose stack running, execute `.venv\Scripts\python tests/smoke.py`. Tests use synthetic data. See [test report](TEST_REPORT.md), [audit](AUDIT.md) and [requirements review](REDESIGN_REVIEW.md).
 
 ## Limits and next work
 
-The ATS estimate measures text quality. It cannot predict hiring. Skill matching depends on a finite vocabulary. Default vectors measure lexical similarity. Advanced semantic encoding needs an installed local model. The container includes English OCR. Native Flask requires local Tesseract language data. The practice rubric checks explanation signals. Only an optional AI review considers technical correctness. Review every generated statement. Large profiles and additional workers will need pagination, shared quotas and a durable job queue. A full accessibility assessment, security review and staging rollout remain separate release tasks.
+The ATS estimate measures text quality. It cannot predict hiring. Skill matching depends on a finite vocabulary. Default vectors measure lexical similarity. Advanced semantic encoding needs an installed local model. The container includes English OCR. The native Render service verifies a pinned language file on its first scan. Standalone Flask needs local Tesseract language data. The practice rubric checks explanation signals. Only an optional AI review considers technical correctness. Review every generated statement. Large profiles and additional workers will need pagination, shared quotas and a durable job queue. Full accessibility certification, formal security review and multi-user load tests remain separate work.

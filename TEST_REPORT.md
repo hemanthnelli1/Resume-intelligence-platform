@@ -1,35 +1,51 @@
-# Delivery and verification
+# NEXHEM release verification
 
-The baseline was commit `806c531`. The new application replaces the upload and result templates with a React client while retaining Flask, the original skill vocabulary, Gunicorn and a Render path. Local development defaults to SQLite. Docker Compose and the Render deployment use PostgreSQL.
+The redesign builds on `9e2afdc`. All new tests use synthetic data. The following results distinguish production services, local integrations and simulated browser inputs. The [review checklist](REDESIGN_REVIEW.md) maps the brief to implementation and limits.
 
-## Local results
+## Local checks
 
 | Check | Observed result |
 | --- | --- |
-| TypeScript and Vite production build | Passed using Node 24. Frontend routes and the Markdown renderer load as separate chunks. |
-| Python 3.11, Pytest | 33 passed. Includes generated PDF, DOCX and text fixtures, previews, bad MIME, mismatched content, encrypted and empty scans, size limits, skill aliases, heading detection, weighted scoring, job gaps, CSRF, rate limiting, accounts, cross-user denial, deletion, draft isolation, provider faults, rewrite validation, Render readiness and OCR download integrity. |
-| Native Render preflight | Started Gunicorn via `python app.py` on the assigned port under Linux. Readiness reported the expected revision and the pinned OCR download passed checksum verification. The Linux and Windows frontend builds matched. |
-| Playwright, local Chrome | Five passed. The overview tour checked console and network errors, all twelve workspace pages at 390 × 844, desktop at 1440 × 960, graph inspection and layouts, theme and search. |
-| End-to-end workspace | Passed text upload, processing, saved snapshot, version comparison and restore, job save, simulation, roadmap progress, full five-answer interview, report download and missing-key fallback. |
-| Account and editor workflows | Passed registration, journal and application saved across sign-out and login, account deletion, invalid upload and retry, undo/redo, draft reload, template switching, severity filters, print layout and generated PDF buffer. |
-| Assistant in browser | Mocked streaming response rendered as Markdown and regenerated. Separate real no-key service test displayed an error. |
-| Gemini live | Discovered generation-capable models and streamed a synthetic response via gemini-flash-lite-latest. A second Flask session used synthetic Python and Flask evidence, returned source labels, saved one message and returned a validated single-line rewrite. No candidate records were sent. |
-| Groq | Mocked transport, automatic selection and error tests locally. Initial Render smoke testing streamed an evidence-based response but the alphabetically selected model failed strict rewrite validation. The selector now ranks general-purpose models first. See [cause and mitigation](AI_INTEGRATION.md). |
-| Semantic mode | A separate Python environment with the existing all-MiniLM-L6-v2 cache produced a semantic cosine result for two synthetic strings. The lightweight container uses sparse lexical vectors. |
-| GitHub | Live read-only check of hemanthnelli1/resume-intelligence-platform returned Python and Flask evidence. The portfolio URL returned the creator's site. |
-| Packaging | Compose config, Docker image build, Gunicorn and PostgreSQL health checks passed. The smoke test submitted a generated PDF over HTTP, verified a JPEG preview, persisted a match, read state, extracted text from a compressed image-only English PDF using OCR and erased the guest. |
-| Dependency checks | npm installation audits and pip-audit reported no known vulnerabilities at the time checked. Ruff undefined-name and unused-import checks passed. |
+| `npm run build` | TypeScript and Vite compiled the client. The entry bundle was about 85 kB gzip. The assistant and advanced routes load on demand. |
+| `python -m pytest -q` | 48 passed on Python 3.11. Fixtures include graduate, professional and career-switcher resumes, explicit skills, formatting risks, invalid documents, authorization, record isolation, erasure, preview, scoring, matching, simulation, provider behavior and rate limiting. |
+| `npm test` | All nine Chrome workflows passed. The service used a separate local database. See the cases below. |
+| `npm audit --audit-level=high` and `python -m pip_audit -r requirements.txt` | No known dependency vulnerabilities reported at the time checked. |
+| `ruff check --select F821,F401 app.py nexhem tests` | Passed undefined name and unused import checks. |
 
-## Render smoke test
+## Scoring checks
 
-The first release on Render served the expected Git revision and assets. The test verified secure session cookies, PostgreSQL-backed accounts, PDF and scan uploads, previews, DOCX export and reimport, version comparison, scenario changes, roadmap updates, interviews, fresh login, JSON export and account deletion. Shared GitHub API limits prevented a full public repository inspection. A follow-up deployed test confirmed the partial review identified Python and Flask from public project files. The public browser tour passed across all 12 pages. A signed-in session and saved synthetic resume survived the rollout between releases. Test accounts were removed. Groq streamed a response from the general-purpose model. A subsequent change protects numeric values during edits after one numeric example failed validation.
+The [backend suite](tests/test_platform.py) checks identical results on repeated inputs and that category deductions reconcile to the 100-point total. Graduate projects qualify as contribution evidence. The same text with and without a job keeps its ATS estimate. Inline jobs are stored with the version. Removing the current target from a subsequent analysis preserves saved opportunities.
 
-## Evidence and scope
+Simulation is isolated to the owner. A preview leaves version count unchanged. Reanalysis of the proposed text yields the same score and dimensions. [The formulas](ARCHITECTURE.md) describe what these checks measure. Agreement with actual employer screening is unknown.
 
-The [home](screenshots/nexhem-home.png), [overview](screenshots/nexhem-overview.png), [graph](screenshots/nexhem-dna.png), [laboratory](screenshots/nexhem-laboratory.png) and [mobile](screenshots/nexhem-mobile.png) captures use the labeled demo fixture. No user screenshots were repurposed as product evidence. The baseline database remains on the original workstation. Its historical rows are excluded from active user profiles.
+## Browser cases
 
-Changed files include `app.py`, `skills.json`, `.gitignore`, `requirements.txt`, `Procfile`, `render.yaml` and `README.md`. The retired templates and tracked copy of the SQLite file are removed from this branch. New files include `nexhem/` backend modules, `src/` client, `public/mark.svg`, Vite and TypeScript configuration, package manifests, test suites and configuration, screenshots, migration entry point, container files, CI workflow, environment example and engineering guides.
+The [Playwright suite](tests/workspace.spec.ts) exercised these paths.
 
-## Release limits
+1. Loaded the interactive sample, inspected the skill map and graph, changed theme, used keyboard search and checked all 14 workspace destinations at 390 × 844. Checked the signature, overflow, page errors, HTTP errors and console errors on the tour.
+2. Submitted a text file without a target. Simulated, saved and restored a version. Compared a role, updated learning progress, completed five interview answers, downloaded the report and exercised the no-key error.
+3. Created an account, edited applications and journal, signed in again, checked saved data and deleted the synthetic account.
+4. Submitted an invalid PDF, removed it, retried with text, exercised undo, redo, draft recovery, template selection and X-Ray severity filtering.
+5. Rendered and regenerated a simulated Markdown stream, opened an inline citation at the correct resume line, checked print layout and generated PDF bytes in Chromium.
+6. Analyzed a graduate example with a job. Opened requirement evidence, zoomed the X-Ray view, edited a suggestion, verified non-mutating preview, applied the edit and confirmed the export gate.
+7. Simulated microphone denial, recognition results and synthesis events. A real Web Audio analyser measured nonzero waveform and spectrum data from an oscillator routed to a test stream. Checked interruption, cancellation and release of both tracks. No physical microphone, remote speech service or speaker was used.
+8. Checked the landing layout at 320 and 768 pixels and major tablet destinations for overflow.
+9. Generated a PDF and DOCX, previewed both, simulated a delayed transfer for cancellation, retried the real analysis, displayed the rendered PDF page and replaced the selection with DOCX.
 
-These local checks exclude live provider permissions, real microphone and TTS sessions, exhaustive button or animation review, penetration testing, formal accessibility audits and multi-user load testing. Run `python tests/smoke.py --render` after deployment for the public service check. Additional coverage and operational requirements are tracked in [REQUIREMENTS.md](REQUIREMENTS.md), [SECURITY.md](SECURITY.md) and [DEPLOYMENT.md](DEPLOYMENT.md).
+## AI checks
+
+- Live local Gemini discovery returned 37 compatible candidates. A synthetic Flask session used `gemini-flash-lite-latest`. One early provider stream was interrupted. An independent retry succeeded. After tightening completion checks, the final real request completed with 13 events and seven supplied sources. The structured rewrite returned HTTP 200 and preserved the number 3. No personal resume was used.
+- Simulated provider responses covered missing models, denial, quota limits, server failures, safety blocking, alternate model selection and fabricated numbers or skills. Six completion tests cover normal endings, length limits and early stream closure for Gemini and Groq. Only a completed answer may be saved.
+- Render retains its existing Groq configuration. Model discovery, structured editing, costs and operating limits are described in [AI integration](AI_INTEGRATION.md). A successful request does not establish future capacity or account billing terms.
+
+## Linux and deployment checks
+
+[The initial Linux run](https://github.com/hemanthnelli1/Resume-intelligence-platform/actions/runs/52568343403) passed the clean frontend rebuild and bundle comparison, schema initialization, Python and Chromium tests, both dependency audits and the PostgreSQL 16 Compose smoke test. The smoke test checks HTTP assets, PDF ingestion, page preview, persisted job matching and English OCR of an image-only PDF. See [the completion fix run](https://github.com/hemanthnelli1/Resume-intelligence-platform/actions/runs/52569337877) and [main branch runs](https://github.com/hemanthnelli1/Resume-intelligence-platform/actions?query=branch%3Amain) for the exact revision status.
+
+Render follows the same repository. Compare [hosted readiness](https://resume-intelligence-platform.onrender.com/ready) to the first 12 characters of the Git revision. Run `python tests/smoke.py --render` and `npm run test:render` after deployment. The hosted tour uses a disposable guest and signs out. The smoke test also checks the secure session cookie and reports whether storage is temporary. [Deployment](DEPLOYMENT.md) covers the rollback point and persistence requirements.
+
+## Visual evidence and limits
+
+[Landing](screenshots/nexhem-home.png) · [Mobile landing](screenshots/nexhem-landing-mobile.png) · [Upload](screenshots/nexhem-upload.png) · [Overview](screenshots/nexhem-overview.png) · [Phone](screenshots/nexhem-mobile.png) · [X-Ray](screenshots/nexhem-laboratory.png) · [Studio](screenshots/nexhem-studio.png) · [Skills](screenshots/nexhem-dna.png) · [HEM AI](screenshots/nexhem-hem-ai.png)
+
+The captures use the labeled fixture or an empty workspace. Testing covers the named combinations only. Physical audio devices, all browsers and viewports, formal accessibility audits, sustained concurrent load and private hosting logs were outside these checks. Public repository coverage can be partial when GitHub limits requests.

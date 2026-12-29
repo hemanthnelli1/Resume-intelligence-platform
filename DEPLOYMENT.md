@@ -28,3 +28,9 @@ The free web service can sleep when idle. Neon compute can also suspend when idl
 ## Continuous integration
 
 [GitHub Actions](.github/workflows/ci.yml) builds the client, exercises SQLite, runs Pytest and Chromium workflows, audits dependencies and runs the PostgreSQL and OCR smoke test in Compose on pushes and pull requests. CI does not deploy the application. Use `python tests/smoke.py` with the local stack running to repeat the container check.
+
+## Redesign rollout and rollback
+
+The known-good previous release is `9e2afdc4a6bb98ec5732a267392cd5cdbd6942ed`, also tagged locally as `rollback/pre-redesign-9e2afdc`. The redesign keeps the existing database schema, environment and Render commands. No production records need conversion. Confirm that any optional `SCORE_WEIGHTS` override uses the new five-field schema before rollout. The default production deployment uses the built-in weights.
+
+Run checks on the feature branch, fast-forward the existing main branch only after success and verify the hosted revision. Do not trigger an additional deployment after a commit-triggered rollout. For a code rollback use Render's prior successful release. Keep the database intact and do not reset Git history. For future schema changes, test a database restore separately first.

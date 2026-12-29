@@ -1,452 +1,1113 @@
-from flask import Flask, render_template, request, jsonify
-import PyPDF2
-import json
-import os
-import re
+import json, logging, os, re, secrets, time
+from concurrent.futures import ThreadPoolExecutor, wait
+from threading import BoundedSemaphore
+from collections import defaultdict, deque, Counter
+from datetime import datetime, timedelta, timezone
+from threading import Lock
+from dotenv import load_dotenv
+from flask import (
+    Flask,
+    Response,
+    abort,
+    request,
+    session,
+    send_file,
+    stream_with_context,
+    send_from_directory,
+    g,
+)
+from sqlalchemy import select, delete, update, func
+from sqlalchemy.exc import IntegrityError
+from werkzeug.exceptions import HTTPException
+from werkzeug.security import check_password_hash, generate_password_hash
 
-from datetime import datetime
-from groq import Groq
-import sqlite3
+load_dotenv()
+from nexhem import (
+    db as db,
+    analysis as a,
+    providers as ai,
+    proof,
+    documents as docs,
+    interview,
+)
 
-app = Flask(__name__)
+app = Flask(__name__, static_folder="dist/assets", static_url_path="/assets")
+prod = os.getenv("APP_ENV") == "production"
+if prod and len(os.getenv("SECRET_KEY", "")) < 32:
+    raise RuntimeError("Set a random SECRET_KEY of at least 32 characters")
+app.config.update(
+    SECRET_KEY=os.getenv("SECRET_KEY") or secrets.token_hex(32),
+    MAX_CONTENT_LENGTH=6 * 1024 * 1024,
+    SESSION_COOKIE_NAME="nexhem",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=prod,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=24),
+    SESSION_REFRESH_EACH_REQUEST=False,
+)
+engine = db.migrate()
+limits = defaultdict(deque)
+lock = Lock()
+metrics = Counter()
+workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="documents")
+capacity = BoundedSemaphore(6)
 
-client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
-# =====================================================
-# CONFIG
-# =====================================================
-
-UPLOAD_FOLDER = "uploads"
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-
-# =====================================================
-# DATABASE
-# =====================================================
-
-def init_db():
-    conn = sqlite3.connect("resume_ai.db")
-    cursor = conn.cursor()
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS analyses (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        candidate_name TEXT,
-        ats_score REAL,
-        resume_level TEXT,
-        jd_match REAL,
-        analysis_time TEXT
-    )
-    """)
-    conn.commit()
-    conn.close()
-
-init_db()
-
-# =====================================================
-# GROQ HELPER
-# =====================================================
-
-def ask_groq(prompt):
+def background(fn, *args, **kwargs):
+    """Bound CPU work and let the SSE server detect disconnected clients."""
+    if not capacity.acquire(blocking=False):
+        raise ValueError("Document workers are busy. Retry in a moment.")
+    job = workers.submit(fn, *args, **kwargs)
+    job.add_done_callback(lambda _: capacity.release())
     try:
-        response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=1000
+        while not wait([job], timeout=2).done:
+            yield {"pending": True}
+        return job.result()
+    finally:
+        job.cancel()
+
+
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+logging.getLogger("werkzeug").setLevel(logging.ERROR)
+
+
+def log(event, **fields):
+    logging.info(json.dumps(dict(event=event, request_id=g.rid, **fields)))
+
+
+def value(obj, key, maximum=180, optional=False):
+    v = obj.get(key, "")
+    if (
+        not isinstance(v, str)
+        or "\x00" in v
+        or (not optional and not v.strip())
+        or len(v) > maximum
+    ):
+        raise ValueError(f"Check {key} (up to {maximum} characters).")
+    return v.strip()
+
+
+def integer(obj, key):
+    n = obj.get(key)
+    if type(n) != int or n < 1 or n > 2147483647:
+        raise ValueError("Invalid " + key)
+    return n
+
+
+def data():
+    obj = request.get_json(silent=True)
+    if not isinstance(obj, dict):
+        raise ValueError("Send a JSON object.")
+    return obj
+
+
+@app.before_request
+def guard():
+    g.rid = secrets.token_hex(8)
+    g.start = time.monotonic()
+    if not request.path.startswith("/api/"):
+        return
+    if request.method != "GET":
+        if not session.get("csrf") or not secrets.compare_digest(
+            session["csrf"], request.headers.get("X-CSRF", "")
+        ):
+            abort(403)
+        if request.headers.get("Sec-Fetch-Site") == "cross-site":
+            abort(403)
+    bucket = (
+        "login"
+        if request.path.startswith("/api/auth")
+        else "ai"
+        if request.path.startswith(("/api/ai", "/api/proof"))
+        else "general"
+    )
+    with lock:
+        if len(limits) > 10000:
+            for k in list(limits):
+                if limits[k][-1] < g.start - 60:
+                    del limits[k]
+        q = limits[request.remote_addr, bucket]
+        while q and q[0] < g.start - 60:
+            q.popleft()
+        if len(q) >= {"login": 12, "ai": 15, "general": 300}[bucket]:
+            abort(429)
+        q.append(g.start)
+    if request.endpoint in ("bootstrap", "auth"):
+        return
+    if not session.get("key"):
+        abort(401)
+    with engine.connect() as c:
+        g.user = (
+            c.execute(select(db.users).where(db.users.c.session_key == session["key"]))
+            .mappings()
+            .first()
         )
-        return response.choices[0].message.content
-    except Exception as e:
-        error_str = str(e)
-        if "429" in error_str or "rate" in error_str.lower():
-            return "⚠️ AI is temporarily rate-limited. Please wait a moment and try again."
-        return f"⚠️ AI unavailable: {error_str}"
+        if not g.user:
+            abort(401)
+        g.uid = g.user["id"]
+        g.doc = db.one(c, db.documents, db.documents.c.owner == g.uid)
+        g.pref = db.one(c, db.preferences, db.preferences.c.owner == g.uid)["data"]
 
-# =====================================================
-# LOAD SKILLS
-# =====================================================
 
-def load_skills():
-    with open("skills.json", "r") as f:
-        return json.load(f)
+@app.after_request
+def after(r):
+    r.headers.update(
+        {
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "X-Frame-Options": "DENY",
+            "X-Request-ID": g.rid,
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+        }
+    )
+    if prod:
+        r.headers["Strict-Transport-Security"] = "max-age=31536000"
+    if request.path.startswith("/api"):
+        r.headers["Cache-Control"] = "no-store"
+        ms = round((time.monotonic() - g.start) * 1000)
+        metrics["requests"] += 1
+        metrics["latency_ms_total"] += ms
+        metrics["errors"] += int(r.status_code >= 400)
+        log("request", route=request.endpoint, status=r.status_code, ms=ms)
+    return r
 
-# =====================================================
-# PDF EXTRACTION
-# =====================================================
 
-def extract_text_from_pdf(file):
-    reader = PyPDF2.PdfReader(file)
-    text = ""
-    for page in reader.pages:
-        extracted = page.extract_text()
-        if extracted:
-            text += extracted + "\n"
-    return text
+@app.errorhandler(Exception)
+def error(e):
+    if isinstance(e, HTTPException):
+        if e.code == 401 and request.endpoint == "auth":
+            return {"error": "Email or password is incorrect."}, 401
+        return {
+            "error": {
+                401: "Session expired. Reload to sign in.",
+                403: "Session check failed. Reload and retry.",
+                413: "File too large. Maximum 5 MB.",
+                429: "Too many requests. Wait a minute.",
+            }.get(e.code, e.name)
+        }, e.code
+    if isinstance(e, ValueError):
+        return {"error": str(e)}, 400
+    if isinstance(e, LookupError):
+        return {"error": "Record not found."}, 404
+    if isinstance(e, IntegrityError):
+        return {
+            "error": "This record already exists. Check your account or try again."
+        }, 409
+    if isinstance(e, ai.Unavailable):
+        return {"error": str(e)}, 503
+    log("error", kind=type(e).__name__)
+    return {"error": "Request failed. Reference " + g.rid}, 500
 
-# =====================================================
-# CLEAN TEXT
-# =====================================================
 
-def clean_text(text):
-    text = text.lower()
-    text = re.sub(r'[^a-zA-Z0-9+#/. ]', ' ', text)
-    return text
+@app.get("/mark.svg")
+def favicon():
+    return send_from_directory("dist", "mark.svg")
 
-# =====================================================
-# NAME EXTRACTION
-# =====================================================
 
-def extract_name(text):
-    lines = text.split("\n")
-    for line in lines[:10]:
-        line = line.strip()
-        if 2 < len(line) < 40:
-            if len(line.split()) <= 4:
-                return line.title()
-    return "Candidate"
-
-# =====================================================
-# SEMANTIC SKILL DETECTION
-# =====================================================
-def detect_skills(text, skills_db):
-    detected = []
-    text_lower = text.lower()
-    for skill in skills_db:
-        pattern = r'\b' + re.escape(skill.lower()) + r'\b'
-        if re.search(pattern, text_lower):
-            detected.append(skill.title())
-    return list(set(detected))
-# =====================================================
-# SECTION ANALYSIS
-# =====================================================
-
-def analyze_sections(text):
-    text = text.lower()
-    return {
-        "Education": "education" in text,
-        "Experience": "experience" in text,
-        "Projects": "project" in text,
-        "Skills": "skill" in text,
-        "Certifications": "certification" in text,
-        "Achievements": "achievement" in text,
-        "Internships": "internship" in text,
-        "Summary": "summary" in text
-    }
-
-# =====================================================
-# EXPERIENCE DETECTION
-# =====================================================
-
-def estimate_experience(text):
-    matches = re.findall(r'(\d+)\+?\s+years', text.lower())
-    if matches:
-        years = max([int(x) for x in matches])
-        return f"{years}+ Years"
-    return "Fresher / Entry Level"
-
-# =====================================================
-# PROJECT COUNT
-# =====================================================
-
-def count_projects(text):
-    return min(text.lower().count("project"), 10)
-
-# =====================================================
-# EDUCATION EXTRACTION
-# =====================================================
-
-def extract_education(text):
-    keywords = ["btech", "b.tech", "mtech", "m.tech", "bachelor", "master", "college", "university"]
-    found = []
-    for word in keywords:
-        if word in text.lower():
-            found.append(word.upper())
-    return list(set(found))
-
-# =====================================================
-# JD MATCHING (keyword-based, no heavy ML model)
-# =====================================================
-
-def calculate_jd_match(resume_text, jd_text):
-    if not jd_text:
-        return 0
-    resume_words = set(clean_text(resume_text).split())
-    jd_words = set(clean_text(jd_text).split())
-    if not jd_words:
-        return 0
-    common = resume_words & jd_words
-    match = len(common) / len(jd_words) * 100
-    return round(min(match, 100), 2)
-
-# =====================================================
-# ATS ENGINE
-# =====================================================
-
-def calculate_ats_score(sections, skills_count, project_count, jd_score, resume_text):
-    ats_score = 0
-
-    if sections.get("Education"):    ats_score += 10
-    if sections.get("Experience"):   ats_score += 18
-    if sections.get("Projects"):     ats_score += 22
-    if sections.get("Skills"):       ats_score += 15
-    if sections.get("Certifications"): ats_score += 8
-    if sections.get("Achievements"): ats_score += 8
-    if sections.get("Internships"):  ats_score += 10
-    if sections.get("Summary"):      ats_score += 5
-
-    ats_score += min(skills_count * 2.5, 20)
-
-    advanced_keywords = [
-        "Distributed", "Lru", "Consistent Hashing", "Cache", "Load Balancing",
-          "Fault Tolerance", "High-Frequency Requests", "Segment Trees",
-            "Dynamic Programming", "Graph Algorithms", "Greedy Algorithms", 
-            "Sliding Window", "Authentication", "Api", "Node.js", "Express", 
-            "Mysql", "Database", "Jwt", "React", "Javascript", "Dsa", "Oop", 
-            "Dbms", "Computer Networks", "Operating Systems", "Wireshark", "Nmap", 
-            "Docker", "Aws", "Vercel", "Render", "Production-Ready", "Optimized",
-              "Responsive", "Secure", "Scalable"
-    ]
-
-    keyword_hits = 0
-    for keyword in advanced_keywords:
-        if keyword.lower() in resume_text.lower():
-            keyword_hits += 1
-            ats_score += 2
-
-    project_keywords = [
-        "distributed cache simulator", "resume analyzer", "job portal",
-        "network port scanner", "socket programming",
-        "role-based authentication", "session management"
-    ]
-
-    project_strength = 0
-    for keyword in project_keywords:
-        if keyword.lower() in resume_text.lower():
-            project_strength += 1
-            ats_score += 3
-
-    if "intern" in resume_text.lower():             ats_score += 5
-    if "full stack developer intern" in resume_text.lower(): ats_score += 4
-    if "hackathon" in resume_text.lower():          ats_score += 4
-    if "sih" in resume_text.lower():               ats_score += 5
-    if "smart india hackathon" in resume_text.lower(): ats_score += 5
-
-    ats_score += min(project_count * 2, 10)
-    ats_score += jd_score * 0.12
-
-    if skills_count >= 10:      ats_score += 4
-    if keyword_hits >= 10:      ats_score += 5
-    if project_strength >= 3:   ats_score += 5
-
-    return min(round(ats_score), 98)
-
-# =====================================================
-# RESUME LEVEL
-# =====================================================
-
-def get_resume_level(score):
-    if score >= 90: return "Elite Engineering Profile"
-    elif score >= 80: return "Strong Technical Profile"
-    elif score >= 70: return "Industry Ready Profile"
-    elif score >= 60: return "Moderate Technical Resume"
-    return "Needs Optimization"
-
-# =====================================================
-# MISSING SKILLS
-# =====================================================
-
-def find_missing_skills(all_skills, detected):
-    detected_lower = [s.lower() for s in detected]
-    missing = [s for s in all_skills if s.lower() not in detected_lower]
-    return missing[:10]
-# =====================================================
-# QUESTIONS
-# =====================================================
-
-def generate_questions(skills):
-    bank = {
-        "react": ["Explain Virtual DOM.", "What are React Hooks?"],
-        "python": ["Explain decorators.", "What is multithreading?"],
-        "mysql": ["What is indexing?", "Explain JOIN types."],
-        "node.js": ["What is middleware?", "Explain event loop."]
-    }
-    questions = []
-    for skill in skills:
-        if skill.lower() in bank:
-            questions.extend(bank[skill.lower()])
-    return questions[:8]
-
-# =====================================================
-# AI FEEDBACK
-# =====================================================
-
-def generate_ai_feedback(score, missing_skills):
-    feedback = []
-    if score < 60:
-        feedback.append("Resume lacks strong technical depth.")
-    if len(missing_skills) > 5:
-        feedback.append("Add more industry-relevant skills.")
-    feedback.append("Use quantified achievements.")
-    feedback.append("Improve project impact descriptions.")
-    return feedback
-
-# =====================================================
-# GROQ: RESUME SUMMARY
-# =====================================================
-
-def generate_resume_summary(text):
-    prompt = f"""
-    Analyze this resume and give:
-    1. Professional summary
-    2. Career domain
-    3. Top strengths
-    4. Improvement suggestions
-
-    Resume:
-    {text[:5000]}
-    """
-    return ask_groq(prompt)
-
-# =====================================================
-# GROQ: BULLET REWRITER
-# =====================================================
-
-def rewrite_resume_bullet(bullet):
-    prompt = f"""
-    Rewrite this resume bullet professionally
-    with stronger action verbs and metrics.
-
-    Bullet:
-    {bullet}
-    """
-    return ask_groq(prompt)
-
-# =====================================================
-# GROQ: AI CHAT
-# =====================================================
-
-def get_ai_answer(question):
-    return ask_groq(question)
-
-# =====================================================
-# SAVE ANALYSIS
-# =====================================================
-
-def save_analysis(name, ats, level, jd_score):
-    conn = sqlite3.connect("resume_ai.db")
-    cursor = conn.cursor()
-    cursor.execute("""
-    INSERT INTO analyses (candidate_name, ats_score, resume_level, jd_match, analysis_time)
-    VALUES (?, ?, ?, ?, ?)
-    """, (name, ats, level, jd_score, datetime.now().strftime("%d-%m-%Y %H:%M")))
-    conn.commit()
-    conn.close()
-
-# =====================================================
-# MAIN ROUTE
-# =====================================================
-
-@app.route("/", methods=["GET", "POST"])
+@app.get("/")
 def index():
-    if request.method == "POST":
-        file = request.files.get("resume")
-        jd_text = request.form.get("job_description", "")
+    return send_from_directory("dist", "index.html")
 
-        if not file or file.filename == "":
-            return render_template("index.html", error="Please upload resume PDF.")
 
-        if not file.filename.lower().endswith(".pdf"):
-            return render_template("index.html", error="Only PDF supported.")
+@app.get("/health")
+@app.get("/status")
+def health():
+    return {"status": "active", "ai_engine": ai.status()["state"]}
 
-        resume_text = extract_text_from_pdf(file)
-        cleaned_text = clean_text(resume_text)
 
-        skills_db = load_skills()
-        detected_skills = detect_skills(cleaned_text, skills_db)
-        missing_skills = find_missing_skills(skills_db, detected_skills)
+@app.get("/ready")
+def ready():
+    with engine.connect() as c:
+        c.execute(select(db.users.c.id).limit(1))
+    return {"status": "ready"}
 
-        sections = analyze_sections(cleaned_text)
-        experience = estimate_experience(cleaned_text)
-        project_count = count_projects(cleaned_text)
-        education = extract_education(cleaned_text)
-        jd_match = calculate_jd_match(cleaned_text, jd_text)
 
-        ats_score = calculate_ats_score(
-            sections, len(detected_skills), project_count, jd_match, cleaned_text
+@app.get("/api/bootstrap")
+def bootstrap():
+    with engine.begin() as c:
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        c.execute(
+            delete(db.users).where(
+                db.users.c.email == None, db.users.c.created < cutoff
+            )
+        )
+        current = session.get("key") and c.scalar(
+            select(db.users.c.id).where(db.users.c.session_key == session["key"])
+        )
+    return {
+        "csrf": session.setdefault("csrf", secrets.token_urlsafe(28)),
+        "signed": bool(current),
+    }
+
+
+@app.post("/api/auth/<action>")
+def auth(action):
+    body = data()
+    if action not in ("guest", "register", "login"):
+        abort(404)
+    key = secrets.token_urlsafe(36)
+    email = password = None
+    if action != "guest":
+        email = value(body, "email", 254).lower()
+        password = value(body, "password", 128)
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(password) < 10:
+            raise ValueError("Enter a valid email and a 10–128 character password.")
+    with engine.begin() as c:
+        if action == "login":
+            user = (
+                c.execute(select(db.users).where(db.users.c.email == email))
+                .mappings()
+                .first()
+            )
+            if not user or not check_password_hash(user["password"], password):
+                abort(401, description="Invalid login")
+            c.execute(
+                update(db.users)
+                .where(db.users.c.id == user["id"])
+                .values(session_key=key)
+            )
+        else:
+            uid = db.insert(
+                c,
+                db.users,
+                email=email,
+                password=generate_password_hash(password) if password else None,
+                session_key=key,
+            )
+            db.insert(
+                c,
+                db.profiles,
+                owner=uid,
+                name=value(body, "name", 80) if email else "Guest",
+                goal="",
+            )
+            db.insert(c, db.documents, owner=uid, name="My resume", draft="")
+            db.insert(
+                c,
+                db.preferences,
+                owner=uid,
+                data={
+                    "theme": body.get("theme")
+                    if body.get("theme") in ("light", "dark")
+                    else "dark",
+                    "external": False,
+                },
+            )
+            db.insert(c, db.conversations, owner=uid)
+    session.clear()
+    session.permanent = True
+    session.update(key=key, csrf=secrets.token_urlsafe(28))
+    return {"csrf": session["csrf"]}
+
+
+@app.post("/api/logout")
+def logout():
+    with engine.begin() as c:
+        if g.user["email"]:
+            c.execute(
+                update(db.users).where(db.users.c.id == g.uid).values(session_key=None)
+            )
+        else:
+            c.execute(delete(db.users).where(db.users.c.id == g.uid))
+    session.clear()
+    return {"ok": True}
+
+
+def owned(c, t):
+    return db.rows(c, t, t.c.owner == g.uid)
+
+
+def version(c, id):
+    return db.one(
+        c, db.versions, db.versions.c.document == g.doc["id"], db.versions.c.id == id
+    )
+
+
+def conversation(c):
+    return db.one(c, db.conversations, db.conversations.c.owner == g.uid)["id"]
+
+
+def current(c, v):
+    vs = db.versions
+    if v:
+        return version(c, v)
+    latest = c.scalar(select(func.max(vs.c.id)).where(vs.c.document == g.doc["id"]))
+    return version(c, latest) if latest else None
+
+
+def detail(c, v):
+    if not v:
+        return None
+    fields = {}
+    for t in [db.skills, db.projects, db.nodes, db.edges, db.sections]:
+        fields[t.name] = db.rows(c, t, t.c.version == v["id"])[::-1]
+    return {**v, **fields}
+
+
+@app.get("/api/state")
+def state():
+    vs = db.versions
+    with engine.connect() as c:
+        versions = [
+            dict(r)
+            for r in c.execute(
+                select(vs.c.id, vs.c.name, vs.c.created, vs.c.score)
+                .where(vs.c.document == g.doc["id"])
+                .order_by(vs.c.id.desc())
+            ).mappings()
+        ]
+        v = current(c, request.args.get("version", type=int))
+        jobs = owned(c, db.jobs)
+        if v:
+            comparisons = {
+                row["job"]: row["data"]
+                for row in db.rows(c, db.matches, db.matches.c.version == v["id"])
+            }
+            for j in jobs:
+                j["match"] = comparisons.get(j["id"])
+
+        def collection(parent, child, fk, field):
+            records = owned(c, parent)
+            by_id = {x["id"]: x for x in records}
+            for item in records:
+                item[field] = []
+            if records:
+                for row in reversed(db.rows(c, child, child.c[fk].in_(by_id.keys()))):
+                    by_id[row[fk]][field].append(row)
+            return records
+
+        sessions = collection(db.interviews, db.answers, "interview", "answers")
+        maps = collection(db.roadmaps, db.milestones, "roadmap", "steps")
+        return dict(
+            profile=owned(c, db.profiles)[0],
+            email=g.user["email"],
+            preferences=g.pref,
+            versions=versions,
+            active=detail(c, v),
+            draft=(
+                c.scalar(select(db.drafts.c.body).where(db.drafts.c.version == v["id"]))
+                if v
+                else None
+            ),
+            jobs=jobs,
+            interviews=sessions,
+            roadmaps=maps,
+            proofs=owned(c, db.proofs),
+            journal=owned(c, db.journal),
+            applications=owned(c, db.applications),
+            messages=db.rows(
+                c, db.messages, db.messages.c.conversation == conversation(c)
+            )[::-1],
+            ai={
+                k: v for k, v in ai.status().items() if k not in ("requests", "tokens")
+            },
+            roles=a.ROLES,
+            prereqs=a.ASSOCIATIONS,
+            headings=a.HEADINGS,
         )
 
-        resume_level = get_resume_level(ats_score)
-        questions = generate_questions(detected_skills)
-        ai_feedback = generate_ai_feedback(ats_score, missing_skills)
-        ai_summary = generate_resume_summary(resume_text)
-        candidate_name = extract_name(resume_text)
 
-        save_analysis(candidate_name, ats_score, resume_level, jd_match)
+@app.get("/api/version/<int:id>")
+def revision(id):
+    with engine.connect() as c:
+        return detail(c, version(c, id))
 
-        semantic_match = min(65 + len(detected_skills), 97)
-        resume_strength = min(60 + (project_count * 6) + len(detected_skills), 95)
-        ai_confidence = min(72 + len(detected_skills), 96)
 
-        return render_template(
-            "result.html",
-            candidate_name=candidate_name,
-            ats_score=ats_score,
-            resume_level=resume_level,
-            resume_skills=detected_skills,
-            missing_skills=missing_skills,
-            sections=sections,
-            questions=questions,
-            experience=experience,
-            education=education,
-            project_count=project_count,
-            jd_match=jd_match,
-            ai_feedback=ai_feedback,
-            semantic_match=semantic_match,
-            resume_strength=resume_strength,
-            ai_confidence=ai_confidence,
-            ai_summary=ai_summary,
-            analysis_time=datetime.now().strftime("%d %B %Y • %I:%M %p")
+@app.get("/api/export")
+def export():
+    result = state()
+    with engine.connect() as c:
+        result["versions"] = [
+            detail(c, version(c, v["id"])) for v in result["versions"]
+        ]
+        ids = [v["id"] for v in result["versions"]]
+        result["drafts"] = db.rows(c, db.drafts, db.drafts.c.version.in_(ids))
+        result["matches"] = db.rows(c, db.matches, db.matches.c.version.in_(ids))
+    return result
+
+
+@app.post("/api/profile")
+def profile():
+    d = data()
+    with engine.begin() as c:
+        if "name" in d:
+            c.execute(
+                update(db.profiles)
+                .where(db.profiles.c.owner == g.uid)
+                .values(name=value(d, "name", 80), goal=value(d, "goal", 140, True))
+            )
+        settings = dict(g.pref)
+        if "external" in d:
+            settings["external"] = d["external"] is True
+        if d.get("theme") in ("dark", "light"):
+            settings["theme"] = d["theme"]
+        if "job" in d:
+            if d["job"] is not None:
+                db.one(
+                    c,
+                    db.jobs,
+                    db.jobs.c.id == integer(d, "job"),
+                    db.jobs.c.owner == g.uid,
+                )
+            settings["job"] = d["job"]
+        c.execute(
+            update(db.preferences)
+            .where(db.preferences.c.owner == g.uid)
+            .values(data=settings)
+        )
+    return {"ok": True}
+
+
+@app.post("/api/draft")
+def draft():
+    payload = data()
+    body = payload.get("body")
+    if not isinstance(body, str) or len(body) > 50000 or "\0" in body:
+        raise ValueError("Draft exceeds 50,000 characters or contains invalid text.")
+    with engine.begin() as c:
+        v = current(c, integer(payload, "version") if "version" in payload else None)
+        if not v:
+            raise ValueError("Save a version first.")
+        c.execute(delete(db.drafts).where(db.drafts.c.version == v["id"]))
+        db.insert(c, db.drafts, version=v["id"], body=body)
+    return {"ok": True}
+
+
+def events(generator, event):
+    @stream_with_context
+    def run():
+        start = time.monotonic()
+        metrics[event + "_running"] += 1
+        try:
+            for payload in generator:
+                yield "data: " + json.dumps(payload) + "\n\n"
+            metrics[event + "_completed"] += 1
+        except GeneratorExit:
+            metrics[event + "_cancelled"] += 1
+            generator.close()
+            raise
+        except Exception as e:
+            metrics[event + "_failed"] += 1
+            log(event + "_failed", kind=type(e).__name__)
+            message = (
+                str(e)
+                if isinstance(e, (ValueError, ai.Unavailable))
+                else "Processing failed. Retry or check the server configuration."
+            )
+            yield "data: " + json.dumps({"error": message}) + "\n\n"
+        finally:
+            metrics[event + "_running"] -= 1
+            ms = round((time.monotonic() - start) * 1000)
+            metrics[event + "_ms_total"] += ms
+            log(event, ms=ms)
+
+    return Response(
+        run(), mimetype="text/event-stream", headers={"X-Accel-Buffering": "no"}
+    )
+
+
+def batch(c, t, vid, values):
+    if values:
+        c.execute(t.insert(), [dict(version=vid, **item) for item in values])
+
+
+@app.post("/api/analyze")
+def analyze():
+    file = request.files.get("file")
+    # Werkzeug closes uploaded file handles before streaming the first event.
+    buffer = file.read(5 * 1024 * 1024 + 1) if file else None
+    name = value(request.form, "name", 150, True) or (
+        file.filename[:150] if file else "Snapshot"
+    )
+
+    def process():
+        yield {"stage": "Validating document"}
+        raw = docs.validate(file, buffer) if file else None
+        yield {"stage": "Extracting content"}
+        previews = []
+        text = (
+            (yield from background(docs.extract, *raw, previews=previews))
+            if raw
+            else request.form.get("body", "")
+        )
+        body = docs.clean(text)
+        yield {"stage": "Detecting sections"}
+        entries = a.segment(body)
+        if not entries:
+            raise ValueError("Add content below your section headings.")
+        yield {"stage": "Identifying entities"}
+        projects = [
+            dict(name=e["text"][:130], body=e["text"])
+            for e in entries
+            if e["section"] == "Projects"
+        ]
+        yield {"stage": "Normalizing skills"}
+        for e in entries:
+            e["skills"] = a.detect(e["text"])
+        skills = list(dict.fromkeys(s for e in entries for s in e["skills"]))
+        yield {"stage": "Generating search representations"}
+        vectors = yield from background(a.index, entries)
+        yield {"stage": "Evaluating resume structure"}
+        result = a.diagnose(entries, body)
+        result["pages"] = len(previews)
+        yield {"stage": "Building Career DNA"}
+        nodes, edges = a.graph(entries, skills)
+        yield {"stage": "Preparing insights"}
+        with engine.begin() as c:
+            vid = db.insert(
+                c,
+                db.versions,
+                document=g.doc["id"],
+                name=name,
+                body=body,
+                score=result["score"],
+                data=result,
+            )
+            batch(
+                c,
+                db.previews,
+                vid,
+                [dict(page=i + 1, body=b) for i, b in enumerate(previews)],
+            )
+            batch(
+                c,
+                db.sections,
+                vid,
+                [
+                    dict(
+                        name=s,
+                        body="\n".join(e["text"] for e in entries if e["section"] == s),
+                    )
+                    for s in result["sections"]
+                ],
+            )
+            batch(
+                c,
+                db.skills,
+                vid,
+                [dict(name=s, category=a.category(s)) for s in skills],
+            )
+            for t, items in [
+                (db.projects, projects),
+                (db.nodes, nodes),
+                (db.edges, edges),
+                (db.evidence, vectors),
+            ]:
+                batch(c, t, vid, items)
+            for job in owned(c, db.jobs):
+                db.insert(
+                    c,
+                    db.matches,
+                    job=job["id"],
+                    version=vid,
+                    data=a.match(job["body"], body, skills),
+                )
+        yield {"version": vid}
+
+    return events(process(), "analysis")
+
+
+@app.get("/api/version/<int:id>/preview/<int:page>")
+def preview(id, page):
+    with engine.connect() as c:
+        version(c, id)
+        image = db.one(
+            c, db.previews, db.previews.c.version == id, db.previews.c.page == page
+        )
+        return Response(image["body"], mimetype="image/jpeg")
+
+
+@app.post("/api/docx")
+def docx():
+    d = data()
+    return send_file(
+        docs.docx(docs.clean(d.get("body")), a.HEADINGS, d.get("modern") is True),
+        download_name="resume.docx",
+        as_attachment=True,
+    )
+
+
+@app.post("/api/jobs")
+def jobs():
+    file = request.files.get("file")
+    body = docs.clean(
+        docs.extract(*docs.validate(file)) if file else request.form.get("body", "")
+    )
+    name = value(request.form, "name", 140)
+    with engine.begin() as c:
+        if len(owned(c, db.jobs)) >= 20:
+            raise ValueError("Remove a job before saving more than 20.")
+        job = db.insert(c, db.jobs, owner=g.uid, name=name, body=body)
+        for v in db.rows(c, db.versions, db.versions.c.document == g.doc["id"]):
+            db.insert(
+                c,
+                db.matches,
+                version=v["id"],
+                job=job,
+                data=a.match(body, v["body"], a.detect(v["body"])),
+            )
+        c.execute(
+            update(db.preferences)
+            .where(db.preferences.c.owner == g.uid)
+            .values(data={**g.pref, "job": job})
+        )
+    return {"id": job}
+
+
+@app.post("/api/scenario")
+def scenario():
+    d = data()
+    with engine.connect() as c:
+        v = version(c, integer(d, "version"))
+        skills = [
+            s["name"] for s in db.rows(c, db.skills, db.skills.c.version == v["id"])
+        ]
+    role = value(d, "role", 140)
+    body = value(d, "body", 50000, True) or a.ROLES.get(role)
+    if not body:
+        raise ValueError("Describe the skills for your custom role.")
+    extra = a.detect(value(d, "extra", 1000, True))
+    return {
+        "base": a.match(body, v["body"], skills),
+        "whatif": a.match(body, v["body"], skills, extra),
+        "extra": extra,
+    }
+
+
+@app.post("/api/proof")
+def verify():
+    d = data()
+    result = proof.inspect(value(d, "repo"), value(d, "claim", 3000))
+    with engine.begin() as c:
+        db.insert(c, db.proofs, owner=g.uid, name=result["repo"], data=result)
+    return result
+
+
+@app.post("/api/records/<kind>")
+def record(kind):
+    d = data()
+    with engine.begin() as c:
+        if kind == "applications":
+            stage = value(d, "stage")
+            if stage not in ("Interested", "Applied", "Interview", "Offer", "Closed"):
+                raise ValueError("Select a valid stage.")
+            fields = dict(
+                name=value(d, "name"), stage=stage, notes=value(d, "notes", 2000, True)
+            )
+            if d.get("id"):
+                c.execute(
+                    update(db.applications)
+                    .where(
+                        db.applications.c.owner == g.uid,
+                        db.applications.c.id == integer(d, "id"),
+                    )
+                    .values(**fields)
+                )
+            else:
+                db.insert(c, db.applications, owner=g.uid, **fields)
+        elif kind == "journal":
+            db.insert(
+                c,
+                db.journal,
+                owner=g.uid,
+                name=value(d, "name"),
+                body=value(d, "body", 15000),
+            )
+        elif kind == "roadmap":
+            role = value(d, "name")
+            steps = d.get("steps")
+            if (
+                not isinstance(steps, list)
+                or not steps
+                or len(steps) > 250
+                or any(
+                    not isinstance(s, str) or not s.strip() or len(s) > 100
+                    for s in steps
+                )
+            ):
+                raise ValueError("Choose at least one skill.")
+            prev = next((m for m in owned(c, db.roadmaps) if m["name"] == role), None)
+            old = {}
+            if prev:
+                old = {
+                    s["name"]: s
+                    for s in db.rows(
+                        c, db.milestones, db.milestones.c.roadmap == prev["id"]
+                    )
+                }
+                c.execute(delete(db.roadmaps).where(db.roadmaps.c.id == prev["id"]))
+            rid = db.insert(c, db.roadmaps, owner=g.uid, name=role)
+            for skill in dict.fromkeys(steps):
+                prior = old.get(skill, {})
+                db.insert(
+                    c,
+                    db.milestones,
+                    roadmap=rid,
+                    name=skill,
+                    done=prior.get("done", 0),
+                    proof=prior.get("proof", ""),
+                )
+        elif kind == "milestone":
+            mid = integer(d, "id")
+            row = db.one(c, db.milestones, db.milestones.c.id == mid)
+            db.one(
+                c,
+                db.roadmaps,
+                db.roadmaps.c.id == row["roadmap"],
+                db.roadmaps.c.owner == g.uid,
+            )
+            c.execute(
+                update(db.milestones)
+                .where(db.milestones.c.id == mid)
+                .values(
+                    done=int(d.get("done") is True), proof=value(d, "proof", 1500, True)
+                )
+            )
+        else:
+            abort(404)
+    return {"ok": True}
+
+
+@app.delete("/api/remove/<kind>/<int:id>")
+def remove(kind, id):
+    with engine.begin() as c:
+        if kind == "account":
+            if g.user["email"] and not check_password_hash(
+                g.user["password"], value(data(), "password", 128)
+            ):
+                abort(403)
+            c.execute(delete(db.users).where(db.users.c.id == g.uid))
+            session.clear()
+        elif kind == "messages":
+            c.execute(
+                delete(db.messages).where(db.messages.c.conversation == conversation(c))
+            )
+        elif kind in ("documents", "versions"):
+            vs = db.versions
+            statement = delete(vs).where(vs.c.document == g.doc["id"])
+            if kind == "versions":
+                v = version(c, id)
+                statement = statement.where(vs.c.id == id)
+            c.execute(statement)
+            if kind == "documents" or g.doc["draft"] == v["body"]:
+                c.execute(
+                    update(db.documents)
+                    .where(db.documents.c.owner == g.uid)
+                    .values(draft="")
+                )
+        else:
+            t = {
+                t.name: t
+                for t in (
+                    db.jobs,
+                    db.proofs,
+                    db.roadmaps,
+                    db.interviews,
+                    db.journal,
+                    db.applications,
+                )
+            }.get(kind)
+            if t is None:
+                abort(404)
+            db.one(c, t, t.c.owner == g.uid, t.c.id == id)
+            c.execute(delete(t).where(t.c.owner == g.uid, t.c.id == id))
+    return {"ok": True}
+
+
+def context(c, d):
+    v = version(c, integer(d, "version")) if d.get("version") else None
+    j = (
+        db.one(c, db.jobs, db.jobs.c.owner == g.uid, db.jobs.c.id == integer(d, "job"))
+        if d.get("job")
+        else None
+    )
+    return v, j
+
+
+@app.post("/api/interview")
+def practice():
+    d = data()
+    mode = value(d, "mode")
+    level = value(d, "level")
+    if mode not in interview.MODES or level not in interview.LEVELS:
+        raise ValueError("Select a valid interview.")
+    with engine.begin() as c:
+        v, j = context(c, d)
+        if mode == "Job-description-based" and not j:
+            raise ValueError("Select a job first.")
+        if mode in ("Resume-based", "Project deep dive") and not v:
+            raise ValueError("Add a resume first.")
+        skills = a.detect((j or {}).get("body", "")) + a.detect(
+            (v or {}).get("body", "")
+        )
+        project = (
+            next(
+                (
+                    s["text"][:160]
+                    for s in a.segment(v["body"])
+                    if s["section"] == "Projects"
+                ),
+                "your last project",
+            )
+            if v
+            else "your last project"
+        )
+        history = d.get("history", [])
+        if (
+            not isinstance(history, list)
+            or len(history) > 5
+            or any(not isinstance(x, dict) for x in history)
+        ):
+            raise ValueError("Invalid transcript.")
+        transcript = []
+        for entry in history:
+            q = interview.question(
+                mode,
+                level,
+                skills,
+                project,
+                j["name"] if j else "your target role",
+                transcript,
+            )
+            answer = value(entry, "answer", 5000)
+            transcript.append(
+                dict(question=q, answer=answer, data=interview.evaluate(q, answer))
+            )
+        if d.get("end") or len(history) == 5:
+            if not transcript:
+                raise ValueError("Answer a question first.")
+            seconds = d.get("seconds")
+            if type(seconds) != int or not 0 <= seconds < 86400:
+                raise ValueError("Invalid duration.")
+            score = round(sum(e["data"]["score"] for e in transcript) / len(transcript))
+            iid = db.insert(
+                c,
+                db.interviews,
+                owner=g.uid,
+                name=mode,
+                difficulty=level,
+                score=score,
+                seconds=seconds,
+            )
+            for e in transcript:
+                db.insert(c, db.answers, interview=iid, **e)
+            return {"id": iid}
+        return dict(
+            history=transcript,
+            question=interview.question(
+                mode,
+                level,
+                skills,
+                project,
+                j["name"] if j else "your target role",
+                transcript,
+            ),
         )
 
-    return render_template("index.html")
 
-# =====================================================
-# AI CHAT
-# =====================================================
+TOOLS = {
+    "resume": "Explain the resume dimensions and recommend edits.",
+    "skill": "Inspect skill evidence and gaps.",
+    "jobs": "Compare opportunities.",
+    "projects": "Assess project evidence and limits.",
+    "question": "Ask one relevant interview question.",
+    "answer": "Review the answer for technical correctness, relevance, clarity and completeness.",
+    "roadmap": "Suggest a learning plan with prerequisites.",
+    "versions": "Compare saved snapshots.",
+    "general": "Help with the request.",
+    "rewrite": "Return only the revised text. Preserve facts and numbers. Do not add claims.",
+}
 
-@app.route("/ask", methods=["POST"])
-def ask():
-    question = request.form.get("question")
-    if not question:
-        return jsonify({"answer": "Please ask a question."})
-    answer = get_ai_answer(question)
-    return jsonify({"answer": answer})
 
-# =====================================================
-# BULLET REWRITER
-# =====================================================
+def redact(s):
+    return re.sub(
+        r"[\w.+-]+@[\w.-]+|https?://\S+|\+?\d[\d\s().-]{8,}\d", "[redacted]", s
+    )
 
-@app.route("/rewrite", methods=["POST"])
+
+def retrieve(c, v, j, tool, question):
+    sources = {}
+    if v:
+        items = db.rows(c, db.evidence, db.evidence.c.version == v["id"])
+        query = a.vectors([question])[0]
+        top = sorted(
+            items, key=lambda r: a.similarity(query, r["embedding"]), reverse=True
+        )[:6]
+        for r in top:
+            sources[r["source"]] = redact(r["body"][:420])
+        sources["Resume v" + str(v["id"])] = v["data"]["dimensions"]
+        sources["Skills"] = [
+            s["name"] for s in db.rows(c, db.skills, db.skills.c.version == v["id"])
+        ][:50]
+        if tool == "versions":
+            sources["Versions"] = [
+                (r["name"], r["score"])
+                for r in db.rows(c, db.versions, db.versions.c.document == g.doc["id"])[
+                    :8
+                ]
+            ]
+    if j:
+        sources["Target role"] = j["name"] + " " + redact(j["body"][:1200])
+        if v:
+            match = db.one(
+                c,
+                db.matches,
+                db.matches.c.job == j["id"],
+                db.matches.c.version == v["id"],
+            )["data"]
+            sources["Gaps"] = match["missing"]
+    if tool == "jobs" and v:
+        ratings = {
+            x["job"]: x["data"]["compatibility"]
+            for x in db.rows(c, db.matches, db.matches.c.version == v["id"])
+        }
+        sources["Opportunities"] = [
+            (redact(job["name"]), ratings.get(job["id"]))
+            for job in owned(c, db.jobs)[:8]
+        ]
+    if tool == "roadmap":
+        sources["Learning"] = [
+            (
+                r["name"],
+                [
+                    m["name"]
+                    for m in db.rows(
+                        c, db.milestones, db.milestones.c.roadmap == r["id"]
+                    )
+                    if m["done"]
+                ],
+            )
+            for r in owned(c, db.roadmaps)[:2]
+        ]
+    if tool == "skill" and v:
+        sources["Related evidence"] = [
+            (x["source"], x["target"], x["relation"])
+            for x in db.rows(c, db.edges, db.edges.c.version == v["id"])
+        ][:25]
+    if tool == "projects":
+        sources["Project Proof"] = [
+            (p["name"], p["data"]["verdicts"]) for p in owned(c, db.proofs)[:4]
+        ]
+    if tool in ("question", "answer") and owned(c, db.interviews):
+        latest = owned(c, db.interviews)[0]
+        sources["Last practice"] = [
+            (r["question"], redact(r["answer"][:500]))
+            for r in db.rows(c, db.answers, db.answers.c.interview == latest["id"])[:2]
+        ]
+    return sources
+
+
+@app.post("/api/ai/rewrite")
 def rewrite():
-    bullet = request.form.get("bullet")
-    if not bullet:
-        return jsonify({"rewrite": "Enter a bullet point."})
-    rewritten = rewrite_resume_bullet(bullet)
-    return jsonify({"rewrite": rewritten})
+    if not g.pref.get("external"):
+        abort(403)
+    d = data()
+    original = value(d, "line", 3000)
+    role = value(d, "role", 140, True)
+    prompt = (
+        "Improve the clarity of this resume line for the role. Preserve facts and every number. "
+        "Do not add qualifications, skills, claims or metrics. Return only JSON with one string field named revision.\n"
+        + json.dumps(dict(line=redact(original), role=redact(role)))
+    )
+    raw = (
+        "".join(ai.stream(prompt))
+        .strip()
+        .removeprefix("```json")
+        .removesuffix("```")
+        .strip()
+    )
+    try:
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict) or set(parsed) != {"revision"}:
+            raise ValueError()
+        revision = value(parsed, "revision", 3500)
+        if (
+            "\n" in revision
+            or "[redacted]" in revision
+            or set(a.detect(revision)) - set(a.detect(original))
+        ):
+            raise ValueError()
+        if sorted(re.findall(r"\d+(?:\.\d+)?%?", revision)) != sorted(
+            re.findall(r"\d+(?:\.\d+)?%?", original)
+        ):
+            raise ValueError()
+    except ValueError:
+        raise ai.Unavailable(
+            "Could not verify the revised line. Edit it manually or retry."
+        )
+    return {"revision": revision}
 
-# =====================================================
-# STATUS
-# =====================================================
 
-@app.route("/status")
-def status():
-    return jsonify({
-        "status": "active",
-        "ai_engine": "online",
-        "model": "Groq LLaMA3",
-        "timestamp": datetime.now().strftime("%H:%M:%S")
-    })
+@app.post("/api/ai")
+def assistant():
+    d = data()
+    if not g.pref.get("external"):
+        raise ValueError("Enable external AI in Settings before sending text.")
+    question = value(d, "question", 6000)
+    tool = value(d, "tool", 30)
+    page = value(d, "page", 50)
+    if tool not in TOOLS:
+        raise ValueError("Unknown tool.")
+    with engine.connect() as c:
+        v, j = context(c, d)
+        sources = retrieve(c, v, j, tool, question) if d.get("context") is True else {}
+        cid = conversation(c)
+        if d.get("context") is True and d.get("save") is True:
+            sources["Recent chat"] = [
+                (redact(x["question"][:240]), redact(x["answer"][:300]))
+                for x in db.rows(c, db.messages, db.messages.c.conversation == cid)[:2]
+            ][::-1]
+    prompt = (
+        TOOLS[tool]
+        + "\n"
+        + json.dumps(
+            {"workspace": page, "evidence": sources, "request": redact(question)},
+            ensure_ascii=False,
+        )[:15000]
+    )
 
-# =====================================================
-# RUN
-# =====================================================
+    def process():
+        reply = ""
+        for token in ai.stream(prompt):
+            reply += token
+            yield {"token": token}
+        meta = dict(sources=list(sources), tool=tool, page=page)
+        if d.get("save") is True:
+            with engine.begin() as c:
+                db.insert(
+                    c,
+                    db.messages,
+                    conversation=cid,
+                    question=question,
+                    answer=reply,
+                    data=meta,
+                )
+        yield {"done": True, **meta}
+
+    return events(process(), "ai")
+
+
+@app.post("/api/ai/check")
+def check():
+    if not g.pref.get("external"):
+        abort(403)
+    "".join(ai.stream("Reply briefly with OK.", refresh=True))
+    return ai.status()
+
+
+@app.get("/api/diagnostics")
+def diagnostics():
+    if (
+        not g.user["email"]
+        or g.user["email"] != os.getenv("ADMIN_EMAIL", "").lower()
+        or not os.getenv("ADMIN_TOKEN")
+        or not secrets.compare_digest(
+            request.headers.get("X-Admin", ""), os.environ["ADMIN_TOKEN"]
+        )
+    ):
+        abort(403)
+    return {"api": dict(metrics), "cache": proof.stats, "ai": ai.status()}
+
 
 if __name__ == "__main__":
-    app.run(debug=True, host="0.0.0.0", port=5000)
+    app.run(host="127.0.0.1", port=int(os.getenv("PORT", "5000")), debug=False)

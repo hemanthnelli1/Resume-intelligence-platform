@@ -1,0 +1,346 @@
+import io, json
+import pytest
+import pymupdf
+from sqlalchemy import select, func
+import app
+from nexhem import providers as ai, analysis as a, db, documents, proof
+
+BODY = """Candidate
+Skills: Python React.js C++ C# Docker
+Education
+University
+Experience
+Built a Python API supporting 20 users
+Projects
+Worked on various Flask tools"""
+JOB = "Required: Python, Docker, SQL\nPreferred: Kubernetes\nRemote\nMinimum 3 years experience"
+
+
+@pytest.fixture(autouse=True)
+def isolate(monkeypatch, tmp_path):
+    e = db.migrate("sqlite:///" + str(tmp_path / "data.db"))
+    monkeypatch.setattr(app, "engine", e)
+    app.limits.clear()
+    app.app.config.update(TESTING=True)
+    for k in (
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "GEMINI_MODEL",
+        "GROQ_MODEL",
+        "FALLBACK_MODEL",
+        "SEMANTIC_MODEL",
+        "TESSDATA_PREFIX",
+        "GITHUB_TOKEN",
+    ):
+        monkeypatch.delenv(k, raising=False)
+    ai.CACHE.clear()
+    a.encoder.cache_clear()
+    yield
+    e.dispose()
+
+
+def login(action="guest", client=None, **fields):
+    c = client or app.app.test_client()
+    c.environ_base["HTTP_X_CSRF"] = c.get("/api/bootstrap").json["csrf"]
+    r = c.post("/api/auth/" + action, json=fields)
+    assert r.status_code == 200, r.data
+    c.environ_base["HTTP_X_CSRF"] = r.json["csrf"]
+    return c
+
+
+def events(r):
+    assert r.status_code == 200, r.data
+    return [
+        json.loads(x[6:])
+        for x in r.get_data(as_text=True).splitlines()
+        if x.startswith("data: ")
+    ]
+
+
+def analyze(c, body=BODY):
+    rows = events(c.post("/api/analyze", data={"body": body}))
+    assert len(rows) == 10, rows
+    return rows[-1]["version"]
+
+
+def test_aliases_and_boundaries():
+    assert a.detect("C++, C#, ReactJS react.js NodeJS TypeScript") == [
+        "C++",
+        "C#",
+        "React",
+        "Node.js",
+        "TypeScript",
+    ]
+    assert "Java" not in a.detect("JavaScript")
+    assert "Python" not in a.detect("pythonic")
+    assert a.segment(BODY)[1]["section"] == "Skills"
+
+
+def test_score_independent_of_job():
+    d = a.diagnose(a.segment(BODY), BODY)
+    assert d["dimensions"]["Evidence"]["score"] == 50
+    assert d["dimensions"]["Structure"]["score"] == 100
+    assert d["score"] == round(
+        sum(x["score"] * x["weight"] for x in d["dimensions"].values()) / 100
+    )
+    assert {"Weak verb", "Ambiguous description"} <= {i["title"] for i in d["issues"]}
+    m = a.match(JOB, BODY, a.detect(BODY))
+    assert m["matched"] == ["Python", "Docker"] and m["missing"] == [
+        "SQL",
+        "Kubernetes",
+    ]
+    assert m["coverage"] == 50 and m["compatibility"] == 57
+    assert m["partial"] == {"Kubernetes": ["Docker"]}
+    assert a.match("Needs a relevant degree", BODY, [])["coverage"] is None
+
+
+def pdf(text="", password=False):
+    with pymupdf.open() as d:
+        p = d.new_page()
+        if text:
+            p.insert_text((40, 40), text)
+        if password:
+            return d.tobytes(
+                encryption=pymupdf.PDF_ENCRYPT_AES_256,
+                owner_pw="owner",
+                user_pw="reader",
+            )
+        return d.tobytes()
+
+
+@pytest.mark.parametrize("ext", ["pdf", "docx", "txt"])
+def test_documents(ext):
+    c = login()
+    raw = {
+        "pdf": pdf(BODY),
+        "docx": documents.docx(BODY, a.HEADINGS, True).read(),
+        "txt": BODY.encode(),
+    }[ext]
+    result = events(
+        c.post("/api/analyze", data={"file": (io.BytesIO(raw), "resume." + ext)})
+    )
+    assert result[-1].get("version"), result
+    v = c.get("/api/state").json["active"]
+    if ext == "pdf":
+        path = f"/api/version/{v['id']}/preview/1"
+        assert c.get(path).mimetype == "image/jpeg"
+        assert login().get(path).status_code == 404
+    assert "Python" in [x["name"] for x in v["skills"]]
+    assert any(e["target"] == "Flask" for e in v["graph_relationships"])
+    assert c.post("/api/docx", json={"body": v["body"]}).data.startswith(b"PK")
+
+
+@pytest.mark.parametrize(
+    "raw,name,mime,why",
+    [
+        (pdf(), "blank.pdf", "application/pdf", "Scanned"),
+        (pdf(BODY, True), "locked.pdf", "application/pdf", "encrypted"),
+        (b"%PDF-broken", "bad.pdf", "application/pdf", "document"),
+        (b"x" * 60, "bad.pdf", "application/pdf", "match"),
+        (b"x" * 60, "x.exe", "text/plain", "Choose"),
+        (b"\0" * 25, "a.txt", "text/plain", "readable"),
+        (b"x" * 32, "x.txt", "text/html", "matching"),
+        (b"x" * 5300000, "x.txt", "text/plain", "5 MB"),
+    ],
+)
+def test_invalid(raw, name, mime, why):
+    c = login()
+    r = events(c.post("/api/analyze", data={"file": (io.BytesIO(raw), name, mime)}))
+    assert why in r[-1]["error"]
+    assert not c.get("/api/state").json["versions"]
+
+
+def test_auth_ownership_and_persistence():
+    c = app.app.test_client()
+    assert c.get("/api/state").status_code == 401
+    assert c.post("/api/auth/guest", json={}).status_code == 403
+    credentials = dict(email="synthetic@example.invalid", password="test-only-password")
+    c = login("register", name="Fixture", **credentials)
+    v = analyze(c)
+    j = c.post("/api/jobs", data={"name": "Engineer", "body": JOB}).json["id"]
+    assert c.post("/api/draft", json={"body": "draft"}).status_code == 200
+    other = login()
+    assert other.get("/api/version/" + str(v)).status_code == 404
+    assert other.get("/api/state?version=" + str(v)).status_code == 404
+    assert other.post("/api/profile", json={"job": j}).status_code == 404
+    assert other.delete("/api/remove/versions/" + str(v)).status_code == 404
+    assert (
+        other.post(
+            "/api/scenario", json={"version": v, "role": "Backend Engineer"}
+        ).status_code
+        == 404
+    )
+    assert other.get("/api/diagnostics").status_code == 403
+    assert c.post("/api/logout", json={}).status_code == 200
+    assert c.get("/api/state").status_code == 401
+    c = login("login", **credentials)
+    state = c.get("/api/export").json
+    assert state["draft"] == "draft" and state["versions"][0]["body"] == BODY
+    assert "password" not in str(state)
+    assert (
+        c.delete("/api/remove/account/0", json={"password": "wrong"}).status_code == 403
+    )
+    assert c.delete("/api/remove/account/0", json=credentials).status_code == 200
+    with app.engine.connect() as dbconn:
+        for t in [db.evidence, db.matches, db.jobs, db.versions, db.edges]:
+            assert dbconn.scalar(select(func.count()).select_from(t)) == 0
+
+
+def test_draft_and_interview_validation():
+    c = login()
+    assert c.post("/api/draft", json={"body": "x" * 50001}).status_code == 400
+    assert (
+        c.post("/api/jobs", data={"name": "Test", "body": "short"}).status_code == 400
+    )
+    assert (
+        c.post(
+            "/api/interview", json={"mode": "invalid", "level": "Adaptive"}
+        ).status_code
+        == 400
+    )
+    assert c.post("/api/profile", json=[]).status_code == 400
+    assert c.get("/health").json["ai_engine"] == "Local only"
+    assert c.get("/ready").status_code == 200
+    assert c.get("/status").headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_ai_consent_retrieval_and_clear(monkeypatch):
+    seen = []
+
+    def fake(prompt):
+        seen.append(prompt)
+        yield "Response"
+        yield " text"
+
+    monkeypatch.setattr(ai, "stream", fake)
+    c = login()
+    d = dict(
+        tool="resume",
+        question="How is Python used?",
+        page="Overview",
+        version=analyze(c),
+        save=True,
+    )
+    assert c.post("/api/ai", json=d).status_code == 400
+    c.post("/api/profile", json={"external": True})
+    assert events(c.post("/api/ai", json=d))[-1]["sources"] == []
+    assert "Flask" not in seen[-1]
+    assert events(c.post("/api/ai", json=dict(d, context=True)))[-1]["done"]
+    assert "Flask" in seen[-1]
+    assert c.get("/api/state").json["messages"][0]["answer"] == "Response text"
+    other = login()
+    other.post("/api/profile", json={"external": True})
+    assert other.post("/api/ai", json=dict(d, context=True)).status_code == 404
+    assert other.get("/api/state").json["messages"] == []
+    assert c.post("/api/ai", json=dict(d, tool="delete")).status_code == 400
+    c.delete("/api/remove/messages/0")
+    assert c.get("/api/state").json["messages"] == []
+
+
+@pytest.mark.parametrize("code", [401, 403, 404, 429, 503])
+def test_provider_error_is_sanitized(monkeypatch, code):
+    calls = []
+
+    class Response:
+        status_code = code
+
+        def close(self):
+            pass
+
+    monkeypatch.setenv("GROQ_API_KEY", "fixture-secret")
+    monkeypatch.setattr(
+        ai.requests, "request", lambda *args, **kwargs: calls.append(1) or Response()
+    )
+    monkeypatch.setattr(ai.time, "sleep", lambda _: None)
+    with pytest.raises(ai.Unavailable) as err:
+        list(ai.stream("question"))
+    assert len(calls) == (3 if code == 503 else 1)
+    assert "fixture-secret" not in str(err)
+    c = login()
+    assert analyze(c)
+    assert c.get("/api/state").json["active"]["score"] > 0
+
+
+def test_model_fallback(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture")
+    monkeypatch.setenv("GEMINI_MODEL", "absent")
+    monkeypatch.setenv("FALLBACK_MODEL", "allowed")
+    monkeypatch.setattr(ai, "models", lambda *_: ["allowed"])
+    monkeypatch.setattr(ai, "chunks", lambda p, m, q: iter([m]))
+    assert list(ai.stream("request")) == ["allowed"]
+
+
+def test_reject_external_hosts():
+    with pytest.raises(ValueError):
+        proof.inspect("https://example.invalid/a/b", "description")
+
+
+def test_no_ai_local_fallback():
+    c = login()
+    c.post("/api/profile", json={"external": True})
+    assert (
+        "No AI key"
+        in events(
+            c.post(
+                "/api/ai", json=dict(question="Hello", page="Overview", tool="general")
+            )
+        )[-1]["error"]
+    )
+    assert not c.get("/api/state").json["messages"]
+    assert analyze(c)
+
+
+def test_scoped_drafts_and_deletion():
+    c = login()
+    first = analyze(c)
+    second = analyze(c, BODY + "\nSQL")
+    assert (
+        c.post(
+            "/api/draft", json={"version": first, "body": "Working copy"}
+        ).status_code
+        == 200
+    )
+    assert c.get("/api/state").json["draft"] is None
+    assert c.get(f"/api/state?version={first}").json["draft"] == "Working copy"
+    assert c.delete(f"/api/remove/versions/{first}").status_code == 200
+    assert c.get("/api/export").json["drafts"] == []
+    assert c.get(f"/api/version/{second}").status_code == 200
+
+
+def test_rewrite_rejects_invented_facts(monkeypatch):
+    c = login()
+    payload = {"line": "Built Python services for 50 teams"}
+    assert c.post("/api/ai/rewrite", json=payload).status_code == 403
+    c.post("/api/profile", json={"external": True})
+    for text, code in [
+        ("Created Python services for 50 teams", 200),
+        ("Led 500 teams", 503),
+        ("Created Redis for 50 teams", 503),
+    ]:
+        monkeypatch.setattr(
+            ai, "stream", lambda *_: iter([json.dumps(dict(revision=text))])
+        )
+        assert c.post("/api/ai/rewrite", json=payload).status_code == code
+
+
+def test_rate_limit():
+    c = login()
+    for _ in range(15):
+        c.post("/api/ai/check", json={})
+    assert c.post("/api/ai/check", json={}).status_code == 429
+
+
+def test_groq_stream_response(monkeypatch):
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def iter_lines(self, **kwargs):
+            yield b'data: {"choices":[{"delta":{"content":"hello"}}]}'
+            yield b"data: [DONE]"
+
+    monkeypatch.setattr(ai, "call", lambda *_args, **_kw: Reply())
+    assert list(ai.chunks("groq", "test", "prompt")) == ["hello"]

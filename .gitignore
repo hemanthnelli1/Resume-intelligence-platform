@@ -3,3 +3,15 @@ uploads/
 *.pyc
 .env
 venv/
+.venv/
+*.db*
+instance/
+node_modules/
+dist/
+.env.*
+!.env.example
+test-results/
+playwright-report/
+.pytest_cache/
+.ruff_cache/
+*.log

@@ -1,0 +1,30 @@
+# Delivery and verification
+
+The baseline was commit `806c531`. Implementation is on `feature/nexhem-career-os`. The new application replaces the upload and result templates with a React client while retaining Flask, the original skill vocabulary, Gunicorn and a Render path. The default database is a separate SQLite file. Docker Compose uses PostgreSQL.
+
+## Local results
+
+| Check | Observed result |
+| --- | --- |
+| TypeScript and Vite production build | Passed using Node 24. Frontend routes and the Markdown renderer load as separate chunks. |
+| Python 3.11, Pytest | 28 passed. Includes generated PDF, DOCX and text fixtures, previews, bad MIME, mismatched content, encrypted and empty scans, size limits, skill aliases, heading detection, weighted scoring, job gaps, CSRF, rate limiting, accounts, cross-user denial, deletion, draft isolation, provider faults and rewrite validation. |
+| Playwright, local Chrome | Five passed. The overview tour checked console and network errors, all twelve workspace pages at 390 × 844, desktop at 1440 × 960, graph inspection and layouts, theme and search. |
+| End-to-end workspace | Passed text upload, processing, saved snapshot, version comparison and restore, job save, simulation, roadmap progress, full five-answer interview, report download and missing-key fallback. |
+| Account and editor workflows | Passed registration, journal and application saved across sign-out and login, account deletion, invalid upload and retry, undo/redo, draft reload, template switching, severity filters, print layout and generated PDF buffer. |
+| Assistant in browser | Mocked streaming response rendered as Markdown and regenerated. Separate real no-key service test displayed an error. |
+| Gemini live | Discovered generation-capable models and streamed a synthetic response via gemini-flash-lite-latest. A second Flask session used synthetic Python and Flask evidence, returned source labels, saved one message and returned a validated single-line rewrite. No candidate records were sent. |
+| Groq | Mocked transport and error tests only. No local key. No access to historical provider logs. See [cause and mitigation](AI_INTEGRATION.md). |
+| Semantic mode | A separate Python environment with the existing all-MiniLM-L6-v2 cache produced a semantic cosine result for two synthetic strings. The lightweight container uses sparse lexical vectors. |
+| GitHub | Live read-only check of hemanthnelli1/resume-intelligence-platform returned Python and Flask evidence. The portfolio URL returned the creator's site. |
+| Packaging | Compose config, Docker image build, Gunicorn and PostgreSQL health checks passed. The smoke test submitted a generated PDF over HTTP, verified a JPEG preview, persisted a match, read state and erased the guest. |
+| Dependency checks | npm installation audits and pip-audit reported no known vulnerabilities at the time checked. Ruff undefined-name and unused-import checks passed. |
+
+## Evidence and scope
+
+The [home](screenshots/nexhem-home.png), [overview](screenshots/nexhem-overview.png), [graph](screenshots/nexhem-dna.png), [laboratory](screenshots/nexhem-laboratory.png) and [mobile](screenshots/nexhem-mobile.png) captures use the labeled demo fixture. No user screenshots were repurposed as product evidence. The baseline database remains on the original workstation. Its historical rows are excluded from active user profiles.
+
+Changed files include `app.py`, `skills.json`, `.gitignore`, `requirements.txt`, `Procfile`, `render.yaml` and `README.md`. The retired templates and tracked copy of the SQLite file are removed from this branch. New files include `nexhem/` backend modules, `src/` client, `public/mark.svg`, Vite and TypeScript configuration, package manifests, test suites and configuration, screenshots, migration entry point, container files, CI workflow, environment example and engineering guides.
+
+## Release limits
+
+No production deploy, account-permission investigation on Render, live Groq call, real microphone or TTS session, OCR language-data run, exhaustive button or animation review, penetration test, formal accessibility audit, multi-user load test or benchmark was performed. The local checks do not certify a production release. Additional coverage and operational requirements are tracked in [REQUIREMENTS.md](REQUIREMENTS.md), [SECURITY.md](SECURITY.md) and [DEPLOYMENT.md](DEPLOYMENT.md).

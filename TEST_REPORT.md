@@ -16,7 +16,7 @@ The baseline was commit `806c531`. Implementation is on `feature/nexhem-career-o
 | Groq | Mocked transport and error tests only. No local key. No access to historical provider logs. See [cause and mitigation](AI_INTEGRATION.md). |
 | Semantic mode | A separate Python environment with the existing all-MiniLM-L6-v2 cache produced a semantic cosine result for two synthetic strings. The lightweight container uses sparse lexical vectors. |
 | GitHub | Live read-only check of hemanthnelli1/resume-intelligence-platform returned Python and Flask evidence. The portfolio URL returned the creator's site. |
-| Packaging | Compose config, Docker image build, Gunicorn and PostgreSQL health checks passed. The smoke test submitted a generated PDF over HTTP, verified a JPEG preview, persisted a match, read state and erased the guest. |
+| Packaging | Compose config, Docker image build, Gunicorn and PostgreSQL health checks passed. The smoke test submitted a generated PDF over HTTP, verified a JPEG preview, persisted a match, read state, extracted text from a compressed image-only English PDF using OCR and erased the guest. |
 | Dependency checks | npm installation audits and pip-audit reported no known vulnerabilities at the time checked. Ruff undefined-name and unused-import checks passed. |
 
 ## Evidence and scope
@@ -27,4 +27,4 @@ Changed files include `app.py`, `skills.json`, `.gitignore`, `requirements.txt`,
 
 ## Release limits
 
-No production deploy, account-permission investigation on Render, live Groq call, real microphone or TTS session, OCR language-data run, exhaustive button or animation review, penetration test, formal accessibility audit, multi-user load test or benchmark was performed. The local checks do not certify a production release. Additional coverage and operational requirements are tracked in [REQUIREMENTS.md](REQUIREMENTS.md), [SECURITY.md](SECURITY.md) and [DEPLOYMENT.md](DEPLOYMENT.md).
+No production deploy, account-permission investigation on Render, live Groq call, real microphone or TTS session, exhaustive button or animation review, penetration test, formal accessibility audit, multi-user load test or benchmark was performed. The local checks do not certify a production release. Additional coverage and operational requirements are tracked in [REQUIREMENTS.md](REQUIREMENTS.md), [SECURITY.md](SECURITY.md) and [DEPLOYMENT.md](DEPLOYMENT.md).

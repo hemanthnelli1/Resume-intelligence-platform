@@ -24,3 +24,7 @@ jobs:
       - run: npm audit --audit-level=high
       - run: pip-audit -r requirements.txt
       - run: docker compose config --quiet
+      - run: docker compose up -d --build --wait --wait-timeout 120
+      - run: python tests/smoke.py
+      - if: always()
+        run: docker compose down

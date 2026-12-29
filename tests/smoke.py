@@ -43,8 +43,28 @@ with requests.Session() as http:
             state["active"]["id"] == vid and state["jobs"][0]["match"]["coverage"] == 67
         )
         call("GET", f"/api/version/{vid}/preview/1")
+        with pymupdf.open() as original, pymupdf.open() as scan:
+            original.new_page().insert_text(
+                (48, 90), "Python Engineering Experience", fontsize=25
+            )
+            image = original[0].get_pixmap(matrix=pymupdf.Matrix(2, 2)).tobytes("png")
+            page = scan.new_page()
+            page.insert_image(page.rect, stream=image)
+            res = call(
+                "POST",
+                "/api/analyze",
+                files={
+                    "file": (
+                        "scan.pdf",
+                        io.BytesIO(scan.tobytes(deflate=True)),
+                        "application/pdf",
+                    )
+                },
+            )
+            assert '"version"' in res.text, res.text
+            assert "Python" in call("GET", "/api/state").json()["active"]["body"]
         print(
-            "Container smoke passed. PDF, page preview, persistence and job match checked."
+            "Container smoke passed. PDF, page preview, persistence, job match and image-only OCR checked."
         )
     finally:
         call("POST", "/api/logout", json={})

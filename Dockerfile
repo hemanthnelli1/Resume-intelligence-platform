@@ -12,6 +12,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8000 APP_ENV=production
 WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --disable-pip-version-check --no-cache-dir -r requirements.txt && useradd --system --create-home nexhem
+# English OCR stays local. Pin both model and upstream license to one revision.
+ADD --chmod=0644 --checksum=sha256:7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2 https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata /opt/tessdata/eng.traineddata
+ADD --chmod=0644 --checksum=sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/LICENSE /opt/tessdata/LICENSE
+RUN chmod 0755 /opt/tessdata
+ENV TESSDATA_PREFIX=/opt/tessdata
 COPY --from=build /workspace/dist ./dist
 COPY app.py migrate.py skills.json ./
 COPY nexhem ./nexhem

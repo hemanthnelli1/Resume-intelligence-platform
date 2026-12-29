@@ -5,7 +5,7 @@ import highlight from "rehype-highlight";
 import {
   AudioLines,
   Mic,
-  MicOff,
+  PhoneOff,
   Volume2,
   VolumeX,
   Square,
@@ -16,7 +16,8 @@ import {
   RotateCw,
 } from "lucide-react";
 import { useOS, stream, api, Remove } from "./core";
-import Orb, { type AudioFeed } from "./Orb";
+import Orb from "./Orb";
+import { useVoice, spokenText } from "./useVoice";
 const tools = {
   general: "Career guidance",
   resume: "Explain my score",
@@ -41,12 +42,9 @@ const prompts = [
   ["question", "Ask me one interview question based on my resume."],
   ["rewrite", "Help me improve my professional summary without adding claims."],
 ];
-const Speech =
-  (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 export default function Assistant() {
   const { s, v, job, prompt, reload, notify, run, busy, inspect, go } = useOS();
-  const [phase, set] = useState("idle"),
-    [question, edit] = useState(prompt),
+  const [question, edit] = useState(prompt),
     [tool, select] = useState(
       prompt.startsWith("Review this")
         ? "answer"
@@ -57,199 +55,65 @@ export default function Assistant() {
   const [context, include] = useState(!!v),
     [save, remember] = useState(true),
     [current, show] = useState<any>(null),
-    [error, fail] = useState(""),
     [last, repeat] = useState(""),
     [full, expand] = useState(false);
-  const [voices, list] = useState<SpeechSynthesisVoice[]>([]),
-    [voice, choose] = useState(""),
-    [muted, mute] = useState(true),
-    [pending, wait] = useState(false),
-    [interim, transcribe] = useState("");
-  const feed = useRef<AudioFeed | null>(null),
-    mic = useRef<MediaStream | null>(null),
-    audio = useRef<AudioContext | null>(null),
-    rec = useRef<any>(null),
-    token = useRef(0),
-    speech = useRef<SpeechSynthesisUtterance | null>(null),
-    ctrl = useRef<AbortController | null>(null),
-    log = useRef<HTMLDivElement>(null),
-    live = useRef(true);
-  const synth = window.speechSynthesis,
-    enabled = s.preferences.external;
-  function release() {
-    token.current++;
-    if (rec.current) {
-      const r = rec.current;
-      rec.current = null;
-      r.onresult = r.onend = r.onerror = null;
-      r.abort();
-    }
-    mic.current?.getTracks().forEach((track) => track.stop());
-    mic.current = null;
-    feed.current = null;
-    audio.current?.close().catch(() => {});
-    audio.current = null;
-  }
-  function silence() {
-    if (speech.current) {
-      speech.current = null;
-      synth?.cancel();
-    }
-  }
-  function stop() {
-    release();
-    silence();
-    ctrl.current?.abort();
-    transcribe("");
-    set("idle");
-  }
-  function problem(message) {
-    release();
-    silence();
-    fail(message);
-    set("error");
-  }
-  function read(text: string) {
-    if (!synth)
-      return problem(
-        "Voice output is unavailable. The transcript is still here.",
-      );
-    release();
-    silence();
-    fail("");
-    const line = (speech.current = new SpeechSynthesisUtterance(
-      text.replace(/[*#`]/g, "").slice(0, 4000),
-    ));
-    line.voice = voices.find((x) => x.voiceURI === voice) || null;
-    line.onstart = () => {
-      if (line === speech.current) set("speaking");
-    };
-    line.onend = () => {
-      if (line === speech.current) {
-        speech.current = null;
-        set("idle");
-      }
-    };
-    line.onerror = () => {
-      if (line === speech.current)
-        problem(
-          "Speech playback failed. Try another voice or read the transcript.",
-        );
-    };
-    synth.speak(line);
-  }
-  async function listen() {
-    if (phase === "listening") {
-      stop();
-      return;
-    }
-    const interrupt = phase === "speaking";
-    stop();
-    fail("");
-    if (!Speech || !navigator.mediaDevices?.getUserMedia)
-      return problem(
-        "Speech recognition is unavailable in this browser. Type your question instead.",
-      );
-    set(interrupt ? "interrupted" : "requesting");
-    const id = token.current;
-    try {
-      const source = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (id !== token.current) {
-        source.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      mic.current = source;
-      if (window.AudioContext) {
-        const ac = (audio.current = new AudioContext());
-        const node = ac.createAnalyser();
-        node.fftSize = 1024;
-        node.smoothingTimeConstant = 0.7;
-        ac.createMediaStreamSource(source).connect(node);
-        feed.current = {
-          node,
-          samples: new Float32Array(node.fftSize),
-          bins: new Uint8Array(node.frequencyBinCount),
-        };
-        await ac.resume();
-      }
-      if (token.current !== id) return;
-      const r = (rec.current = new Speech());
-      r.interimResults = true;
-      r.lang = navigator.language || "en-US";
-      r.onresult = (e) => {
-        if (id !== token.current) return;
-        let draft = "";
-        for (let k = e.resultIndex; k < e.results.length; k++) {
-          const part = e.results[k][0].transcript;
-          if (e.results[k].isFinal)
-            edit((q) => (q + " " + part).trim().slice(0, 6000));
-          else draft += part;
-        }
-        transcribe(draft);
-      };
-      r.onerror = () => {
-        if (id === token.current)
-          problem(
-            "Speech recognition stopped. Check microphone permissions or type your question.",
-          );
-      };
-      r.onend = () => {
-        if (id === token.current) {
-          release();
-          set("idle");
-          transcribe("");
-        }
-      };
-      r.start();
-      set("listening");
-    } catch {
-      if (token.current === id)
-        problem("Microphone unavailable. Allow access and retry, or use text.");
-    }
-  }
+  const log = useRef<HTMLDivElement>(null);
+  const previous = useRef<{ question: string; answer: string }[]>([]);
+  const [unsaved, keep] = useState<any[]>([]);
+  const enabled = s.preferences.external;
+  const call = useVoice(!!s.ai.audio, sendQuestion);
+  const {
+    phase,
+    interim,
+    active,
+    feed,
+    error,
+    voice,
+    choose,
+    voices,
+    muted,
+    synth,
+  } = call;
   useEffect(() => {
-    live.current = true;
-    function update() {
-      list(synth?.getVoices() || []);
-    }
-    update();
-    synth?.addEventListener?.("voiceschanged", update);
+    if (!active) previous.current = [];
+  }, [active]);
+  const pending = phase === "thinking" || phase === "transcribing";
+  const stop = () => {
+    call.end();
+    if (pending) show(null);
+  };
+  useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") expand(false);
-    };
-    const hide = () => {
-      if (document.hidden) {
-        release();
-        silence();
-        set((p) => (p === "thinking" ? p : "idle"));
+      if (e.key === "Escape") {
+        if (active) stop();
+        else expand(false);
       }
     };
-    document.addEventListener("visibilitychange", hide);
     window.addEventListener("keydown", escape);
-    return () => {
-      live.current = false;
-      release();
-      silence();
-      ctrl.current?.abort();
-      synth?.removeEventListener?.("voiceschanged", update);
-      window.removeEventListener("keydown", escape);
-      document.removeEventListener("visibilitychange", hide);
-    };
-  }, []);
+    return () => window.removeEventListener("keydown", escape);
+  }, [active, pending]);
+  useEffect(() => {
+    if (!enabled) call.end();
+  }, [enabled]);
   useEffect(() => {
     if (log.current)
       log.current.scrollTop =
-        s.messages.length || current ? log.current.scrollHeight : 0;
-  }, [s.messages.length, current?.answer]);
-  async function send(q: string) {
-    if (!q.trim() || pending || !enabled) return;
-    stop();
-    fail("");
-    edit("");
+        s.messages.length || unsaved.length || current
+          ? log.current.scrollHeight
+          : 0;
+  }, [s.messages.length, unsaved.length, current?.answer]);
+  function send(q: string) {
+    if (!q.trim() || active || pending || !enabled) return;
+    void call.send(q);
+  }
+  async function sendQuestion(
+    q: string,
+    handsFree: boolean,
+    signal: AbortSignal,
+  ) {
+    if (!enabled) throw Error("Enable external AI to start.");
+    if (!handsFree) edit("");
     repeat(q);
-    wait(true);
-    set("thinking");
-    const c = (ctrl.current = new AbortController());
     let response = {
       question: q,
       answer: "",
@@ -260,43 +124,63 @@ export default function Assistant() {
       await stream(
         "ai",
         {
-          question: q.trim(),
+          question: q,
           page: "HEM AI",
           tool,
           context,
           save,
+          voice: handsFree,
+          recent:
+            handsFree && (!save || !context) ? previous.current : undefined,
           version: context ? v?.id : null,
           job: context ? job?.id : null,
         },
         (e) => {
+          if (signal.aborted) return;
           response = {
             ...response,
-            answer: response.answer + (e.token || ""),
+            answer:
+              e.done && typeof e.answer === "string"
+                ? e.answer
+                : response.answer + (e.token || ""),
             data: e.done ? e : response.data,
           };
           show(response);
         },
-        c.signal,
+        signal,
       );
-      if (!live.current) return;
+      if (signal.aborted) return "";
+      if (handsFree)
+        previous.current = [
+          ...previous.current,
+          {
+            question: q.slice(0, 240),
+            answer: spokenText(
+              response.answer,
+              response.data.sources || [],
+            ).slice(0, 300),
+          },
+        ].slice(-2);
+      if (!save) {
+        keep((items) => [...items, response].slice(-10));
+        show(null);
+      }
       if (save) {
-        await reload();
-        show(null);
+        // Speech must not wait for a second network round trip to load history.
+        const completed = response;
+        void reload()
+          .then(() => show((r) => (r === completed ? null : r)))
+          .catch(() =>
+            notify("Could not refresh history. Your reply is still here."),
+          );
       }
-      if (!c.signal.aborted && live.current) {
-        if (!muted) read(response.answer);
-        else set("idle");
+      return spokenText(response.answer, response.data.sources || []);
+    } catch (e) {
+      show((r) => (r === response ? null : r));
+      if (!signal.aborted) {
+        if (!handsFree) edit(q);
       }
-    } catch (e: any) {
-      if (live.current) {
-        show(null);
-        edit(q);
-        if (!c.signal.aborted)
-          problem(e.message + " Your local analysis is still available.");
-      }
-    } finally {
-      ctrl.current = null;
-      wait(false);
+      throw e;
     }
   }
   async function source(label, version) {
@@ -354,12 +238,34 @@ export default function Assistant() {
         : child,
     );
   }
-  const messages = current ? [...s.messages, current] : s.messages;
+  const messages = [...s.messages, ...unsaved, ...(current ? [current] : [])];
+  const instruction =
+    interim ||
+    {
+      idle: "Speak naturally. Pause to send your question.",
+      requesting: "Allow microphone access to begin.",
+      listening: "I’m listening. Pause to send.",
+      transcribing: "Turning your voice into text…",
+      thinking: "Preparing your answer…",
+      speaking: "Speaking · tap the microphone to interrupt",
+      interrupted: "Switching back to you…",
+      error: "Voice paused. You can start again.",
+    }[phase];
+  const canInterrupt = phase === "thinking" || phase === "speaking";
   return (
     <section className={"assistantPage " + (full ? "expanded" : "")}>
       <div className="between">
         <div>
-          <h1>HEM AI</h1>
+          <h1>
+            HEM AI
+            <span className="signalMark" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+          </h1>
           <small>Career assistant · Inspired by Hemanth Nelli</small>
         </div>
         <button onClick={() => expand(!full)}>
@@ -367,83 +273,137 @@ export default function Assistant() {
           {full ? "Exit full screen" : "Full screen"}
         </button>
       </div>
-      <div className="voiceGrid">
-        <section className="soundscape">
-          <div className="caption">
+      <div className={"voiceGrid" + (active ? " onCall" : "")}>
+        <section className="soundscape" data-phase={phase}>
+          <div className="caption" role="status">
             <i />
             {phase}
           </div>
           <Orb phase={phase} feed={feed} />
-          <small>
-            {interim ||
-              (phase === "listening" && feed.current
-                ? "Microphone · live amplitude and frequency"
-                : phase === "speaking"
-                  ? "Speech playback · state animation"
-                  : phase === "thinking"
-                    ? "Reading the selected evidence…"
-                    : "Type a question or start listening")}
-          </small>
-          <div className="controls">
-            <button
-              aria-label={muted ? "Enable voice replies" : "Mute voice replies"}
-              aria-pressed={!muted}
-              disabled={!synth}
-              onClick={() => {
-                if (!muted) {
-                  silence();
-                  if (phase === "speaking") set("idle");
-                }
-                mute(!muted);
-              }}
-            >
-              {muted ? <VolumeX /> : <Volume2 />}
-            </button>
-            <button
-              className="talk"
-              disabled={!enabled || pending}
-              aria-label={
-                phase === "listening"
-                  ? "Stop listening"
-                  : phase === "speaking"
-                    ? "Interrupt and listen"
-                    : "Listen"
-              }
-              onClick={listen}
-            >
-              {phase === "listening" ? <MicOff /> : <Mic />}
-            </button>
-            <button
-              aria-label="Stop"
-              disabled={phase === "idle" && !pending}
-              onClick={stop}
-            >
-              <Square />
-            </button>
+          <div className="voiceCue" aria-live="polite">
+            {instruction}
           </div>
-          <select
-            aria-label="Voice"
-            value={voice}
-            onChange={(e) => choose(e.target.value)}
-            disabled={!synth}
-          >
-            <option value="">System voice</option>
-            {voices.map((v, i) => (
-              <option key={i} value={v.voiceURI}>
-                {v.name} · {v.lang}
-              </option>
-            ))}
-          </select>
-          <small>
-            {Speech
-              ? "Your browser may send speech to its recognition service. Review the transcript before sending."
-              : "Speech recognition unavailable. Text input works here."}
-          </small>
+          <div className="controls">
+            {active ? (
+              <>
+                <button
+                  className="talk"
+                  aria-label="Interrupt and listen"
+                  title="Interrupt and listen"
+                  disabled={!canInterrupt}
+                  onClick={call.start}
+                >
+                  <Mic />
+                </button>
+                <button
+                  className="hangup"
+                  onClick={stop}
+                  aria-label="End voice call"
+                >
+                  <PhoneOff /> End call
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  aria-label={
+                    muted ? "Enable voice replies" : "Mute voice replies"
+                  }
+                  title={
+                    muted ? "Read typed replies aloud" : "Mute typed replies"
+                  }
+                  aria-pressed={!muted}
+                  disabled={!synth}
+                  onClick={call.toggleMute}
+                >
+                  {muted ? <VolumeX /> : <Volume2 />}
+                </button>
+                <button
+                  className="startLive"
+                  disabled={!enabled || pending}
+                  onClick={call.start}
+                >
+                  <Mic />
+                  {phase === "speaking"
+                    ? "Interrupt and listen"
+                    : "Start voice"}
+                </button>
+                <button
+                  aria-label="Stop"
+                  title="Stop"
+                  disabled={phase === "idle" || phase === "error"}
+                  onClick={stop}
+                >
+                  <Square />
+                </button>
+              </>
+            )}
+          </div>
+          {!active && (
+            <>
+              <div className="voiceChoices">
+                {call.groqAvailable && (
+                  <select
+                    aria-label="Speech input"
+                    value={call.mode}
+                    onChange={(e) => call.selectMode(e.target.value)}
+                  >
+                    <option value="groq">Groq Whisper</option>
+                    <option value="browser" disabled={!call.browserAvailable}>
+                      Browser speech
+                    </option>
+                  </select>
+                )}
+                <select
+                  aria-label="Voice"
+                  value={voice}
+                  onChange={(e) => choose(e.target.value)}
+                  disabled={!synth}
+                >
+                  <option value="">System voice</option>
+                  {voices.map((v, i) => (
+                    <option key={i} value={v.voiceURI}>
+                      {v.name} · {v.lang}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <small>
+                {call.mode === "groq"
+                  ? "Voice sends short recordings to Groq for transcription."
+                  : "Your browser may send speech to its recognition service."}{" "}
+                HEM AI answers aloud and listens again until you end the call.
+                Follow-ups use the last two turns.
+              </small>
+            </>
+          )}
+          {active && (
+            <small>
+              Hands-free · Microphone pauses during replies. Escape ends the
+              call.
+            </small>
+          )}
+          {error && (
+            <p role="alert" className="failure">
+              {error}
+            </p>
+          )}
         </section>
         <section className="conversation">
           <div className="between">
-            <h2>Conversation</h2>
-            {s.messages.length > 0 && !pending && (
+            <h2>{active ? "Live transcript" : "Conversation"}</h2>
+            {!active && !!unsaved.length && (
+              <button
+                className="link"
+                onClick={() => {
+                  keep([]);
+                  repeat("");
+                }}
+              >
+                Clear unsaved
+              </button>
+            )}
+            {s.messages.length > 0 && !pending && !active && (
               <Remove kind="messages" id={0} label="Clear conversation" />
             )}
           </div>
@@ -458,7 +418,7 @@ export default function Assistant() {
                   ? "the configured provider"
                   : s.ai.provider}
                 . Remove private details first. Your microphone stays off until
-                you press Listen.
+                you press Start voice.
               </p>
               <button
                 disabled={busy}
@@ -477,7 +437,13 @@ export default function Assistant() {
           ) : (
             <>
               <div className="transcript" ref={log} role="log">
-                {!messages.length && (
+                {active && !messages.length && (
+                  <p>
+                    Ask your first question out loud. Your conversation will
+                    appear here.
+                  </p>
+                )}
+                {!active && !messages.length && (
                   <>
                     <p>
                       {v
@@ -502,7 +468,7 @@ export default function Assistant() {
                   </>
                 )}
                 {messages.map((m, i) => (
-                  <article key={m.id || "new"}>
+                  <article key={m.id || "temporary-" + i}>
                     <div className="question">{m.question}</div>
                     <div className="answer">
                       <b>HEM AI</b>
@@ -510,6 +476,13 @@ export default function Assistant() {
                         components={{
                           p: ({ children }) => <p>{cited(children, m)}</p>,
                           li: ({ children }) => <li>{cited(children, m)}</li>,
+                          strong: ({ children }) => (
+                            <strong>{cited(children, m)}</strong>
+                          ),
+                          em: ({ children }) => <em>{cited(children, m)}</em>,
+                          code: ({ children }) => (
+                            <code>{cited(children, m)}</code>
+                          ),
                         }}
                         skipHtml
                         disallowedElements={["img", "a"]}
@@ -518,6 +491,24 @@ export default function Assistant() {
                       >
                         {m.answer}
                       </Markdown>
+                      {m.data.related?.length > 0 && (
+                        <div className="matchedQuote">
+                          <small>Matching text · found by NEXHEM</small>
+                          {m.data.related
+                            .filter((label) => m.data.sources?.includes(label))
+                            .map((label) => (
+                              <button
+                                className="spokenSource"
+                                key={label}
+                                onClick={() =>
+                                  run(() => source(label, m.data.version))
+                                }
+                              >
+                                [{label}]
+                              </button>
+                            ))}
+                        </div>
+                      )}
                       {!!m.data.sources?.length && (
                         <details>
                           <summary>
@@ -555,11 +546,12 @@ export default function Assistant() {
                             <Copy />
                           </button>
                           <button
-                            disabled={!synth || pending}
+                            disabled={!synth || pending || active}
                             aria-label="Read aloud"
                             onClick={() => {
-                              mute(false);
-                              read(m.answer);
+                              call.read(
+                                spokenText(m.answer, m.data.sources || []),
+                              );
                             }}
                           >
                             <Volume2 />
@@ -570,90 +562,93 @@ export default function Assistant() {
                   </article>
                 ))}
               </div>
-              <div className="row options">
-                <select
-                  aria-label="Assistant task"
-                  value={tool}
-                  onChange={(e) => select(e.target.value)}
-                >
-                  {Object.entries(tools).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={context}
-                    onChange={(e) => include(e.target.checked)}
-                  />
-                  Share context
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={save}
-                    onChange={(e) => remember(e.target.checked)}
-                  />
-                  Save chat
-                </label>
-              </div>
-              <small>
-                {context
-                  ? (v?.name || "No resume") +
-                    (job ? " · " + job.name : "") +
-                    (save ? " · recent chat" : "")
-                  : "No resume or history shared"}
-              </small>
-              <form
-                className="composer"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  send(question);
-                }}
-              >
-                <textarea
-                  aria-label="Ask HEM AI"
-                  maxLength={6000}
-                  value={question}
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === "Enter" &&
-                      !e.shiftKey &&
-                      !e.nativeEvent.isComposing
-                    ) {
+              {!active && (
+                <>
+                  {" "}
+                  <div className="row options">
+                    <select
+                      aria-label="Assistant task"
+                      value={tool}
+                      onChange={(e) => select(e.target.value)}
+                    >
+                      {Object.entries(tools).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={context}
+                        onChange={(e) => include(e.target.checked)}
+                      />
+                      Share context
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={save}
+                        onChange={(e) => {
+                          keep([]);
+                          remember(e.target.checked);
+                        }}
+                      />
+                      Save chat
+                    </label>
+                  </div>
+                  <small>
+                    {context
+                      ? (v?.name || "No resume") +
+                        (job ? " · " + job.name : "") +
+                        (save ? " · recent chat" : "")
+                      : "No saved context shared"}
+                  </small>
+                  <form
+                    className="composer"
+                    onSubmit={(e) => {
                       e.preventDefault();
                       send(question);
-                    }
-                  }}
-                  onChange={(e) => edit(e.target.value)}
-                  placeholder="Ask HEM AI…"
-                />
-                <button
-                  type="submit"
-                  aria-label="Send"
-                  className="solid"
-                  disabled={!question.trim() || pending}
-                >
-                  <Send />
-                </button>
-              </form>
-              {(last || s.messages.length > 0) && !pending && (
-                <button
-                  className="link"
-                  onClick={() => send(last || s.messages.at(-1).question)}
-                >
-                  <RotateCw />
-                  {error ? "Retry" : "Regenerate"}
-                </button>
+                    }}
+                  >
+                    <textarea
+                      aria-label="Ask HEM AI"
+                      maxLength={6000}
+                      value={question}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === "Enter" &&
+                          !e.shiftKey &&
+                          !e.nativeEvent.isComposing
+                        ) {
+                          e.preventDefault();
+                          send(question);
+                        }
+                      }}
+                      onChange={(e) => edit(e.target.value)}
+                      placeholder="Ask HEM AI…"
+                    />
+                    <button
+                      type="submit"
+                      aria-label="Send"
+                      className="solid"
+                      disabled={!question.trim() || pending}
+                    >
+                      <Send />
+                    </button>
+                  </form>
+                  {(last || s.messages.length > 0) && !pending && (
+                    <button
+                      className="link"
+                      onClick={() => send(last || s.messages.at(-1).question)}
+                    >
+                      <RotateCw />
+                      {error ? "Retry" : "Regenerate"}
+                    </button>
+                  )}
+                </>
               )}
             </>
-          )}
-          {error && (
-            <p role="alert" className="failure">
-              {error}
-            </p>
           )}
         </section>
       </div>

@@ -17,14 +17,16 @@ export default defineConfig({
         this.emitFile({
           type: "asset",
           fileName: "assets/component-notices.txt",
-          source: notices
-            .map(
-              (file) =>
-                file +
-                "\n" +
-                readFileSync(file, "utf8").replaceAll("\r\n", "\n"),
-            )
-            .join("\n\n"),
+          source:
+            "Aceternity UI — Spotlight, Background Beams, Hover Border Gradient and Text Hover Effect. Used in the finished application under https://ui.aceternity.com/licence. Copyright remains with the respective authors.\n\n" +
+            notices
+              .map(
+                (file) =>
+                  file +
+                  "\n" +
+                  readFileSync(file, "utf8").replaceAll("\r\n", "\n"),
+              )
+              .join("\n\n"),
         });
       },
     },

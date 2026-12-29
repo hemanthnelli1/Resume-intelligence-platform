@@ -126,7 +126,9 @@ export default function Settings() {
             When you request AI, prompts and selected text go to the configured
             Gemini or Groq service. Optional profile context includes evidence
             from this account. Remove personal details before sending. Browser
-            speech may use its own service.
+            speech may use its own service. Starting a Groq voice call sends
+            each short recording for transcription. NEXHEM does not save the
+            audio.
           </p>
         </Panel>
         <Panel title="AI diagnostics">

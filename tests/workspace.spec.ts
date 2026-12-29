@@ -64,6 +64,24 @@ test("preview, graph, all pages and responsive themes @public-demo", async ({
   await expect(button(p, "Explore full sample")).toBeVisible();
   await expect(p.locator(".sampleResult")).toBeVisible();
   await shot(p, "home");
+  await expect(p.locator(".heroSpot")).toHaveCount(1);
+  await expect(p.locator(".voiceLink")).toBeVisible();
+  await expect(p.locator(".creatorArt svg")).toBeVisible();
+  await expect(p.locator(".creatorArt #signatureInk stop")).toHaveCount(3);
+  await expect(p.locator(".creatorArt text").nth(1)).toHaveText(
+    "HEMANTH NELLI",
+  );
+  await expect(p.locator(".creatorArt text").nth(1)).toHaveCSS(
+    "fill",
+    /signatureInk/,
+  );
+  await p.locator(".signature").scrollIntoViewIfNeeded();
+  if (test.info().project.name !== "render")
+    await p.locator(".signature").screenshot({
+      path: "screenshots/nexhem-signature.png",
+      animations: "disabled",
+    });
+  await button(p, "Back to top").click();
   await button(p, "Next insight").click();
   await expect(p.locator(".sampleResult")).toContainText("skills detected");
   await button(p, "Explore full sample").click();
@@ -422,6 +440,7 @@ test("microphone denial, real analyser with synthetic input, transcript, speech 
         const a: any = [{ transcript: "Explain my score" }];
         a.isFinal = true;
         this.onresult({ resultIndex: 0, results: [a] });
+        this.onresult({ resultIndex: 0, results: [a] });
       }
       abort() {}
     };
@@ -429,30 +448,32 @@ test("microphone denial, real analyser with synthetic input, transcript, speech 
       value: {
         getVoices: () => [],
         speak: (line) => {
-          w.spoke = true;
+          w.spoke = line.text;
+          w.speaking = line;
           line.onstart();
         },
         cancel: () => (w.cancelled = true),
       },
     });
   });
-  await p.route("**/api/ai", (route) =>
-    route.fulfill({
+  const sent: any[] = [];
+  await p.route("**/api/ai", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({
       contentType: "text/event-stream",
-      body: 'data: {"token":"Test response"}\n\ndata: {"done":true,"sources":[]}\n\n',
-    }),
-  );
+      body: 'data: {"token":"Test response [S1]"}\n\ndata: {"done":true,"answer":"Test response [Skills]","sources":["Skills"]}\n\n',
+    });
+  });
   await p.reload();
   await button(p, "Explore HEM AI").click();
   await button(p, "Enable external AI").click();
-  await expect(button(p, "Listen")).toBeEnabled();
+  await expect(button(p, "Start voice")).toBeEnabled();
+  await p.getByLabel("Save chat").uncheck();
+  await p.locator(".composer textarea").fill("Private unsent typed draft");
   expect(await p.evaluate(() => (window as any).recordings)).toBe(0);
-  await button(p, "Listen").click();
+  await button(p, "Start voice").click();
   await expect(p.getByRole("alert")).toContainText("Microphone unavailable");
-  await button(p, "Listen").click();
-  await expect(p.getByLabel("Ask HEM AI", { exact: true })).toHaveValue(
-    "Explain my score",
-  );
+  await button(p, "Start voice").click();
   await expect
     .poll(() =>
       p.evaluate(() =>
@@ -460,17 +481,117 @@ test("microphone denial, real analyser with synthetic input, transcript, speech 
       ),
     )
     .toBeGreaterThan(0);
-  await button(p, "Stop listening").click();
-  await button(p, "Enable voice replies").click();
-  await p.getByLabel("Save chat").uncheck();
-  await button(p, "Send").click();
+  await expect(p.locator(".caption")).toHaveText("speaking");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({
+    question: "Explain my score",
+    voice: true,
+    save: false,
+  });
+  expect(await p.evaluate(() => (window as any).spoke)).toBe("Test response");
+  await expect(p.locator(".spokenSource")).toHaveText("[Skills]");
+  expect(await p.evaluate(() => (window as any).closes)).toBe(1);
+  await p.evaluate(() => (window as any).speaking.onend());
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1].recent).toEqual([
+    { question: "Explain my score", answer: "Test response" },
+  ]);
   await expect(p.locator(".caption")).toHaveText("speaking");
   await button(p, "Interrupt and listen").click();
   await expect(p.locator(".caption")).toHaveText("listening");
+  await button(p, "End voice call").click();
+  await expect(p.locator(".composer textarea")).toHaveValue(
+    "Private unsent typed draft",
+  );
+  await button(p, "Start voice").click();
+  await expect(p.locator(".caption")).toHaveText("listening");
   await nav(p, 11);
+  await p.waitForTimeout(750);
+  expect(sent).toHaveLength(2);
   expect(
     await p.evaluate(() => [(window as any).closes, (window as any).cancelled]),
-  ).toEqual([2, true]);
+  ).toEqual([4, true]);
+});
+
+test("recorded voice uses real MediaRecorder, stops on silence and cancels a late transcription", async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    const w = window as any;
+    w.recordings = 0;
+    navigator.mediaDevices.getUserMedia = async () => {
+      w.recordings++;
+      const ac = new AudioContext(),
+        out = ac.createMediaStreamDestination(),
+        src = ac.createOscillator();
+      src.connect(out);
+      src.start();
+      src.stop(ac.currentTime + 0.9);
+      await ac.resume();
+      const t = out.stream.getAudioTracks()[0],
+        stop = t.stop.bind(t);
+      t.stop = () => {
+        w.released = (w.released || 0) + 1;
+        stop();
+        ac.close();
+      };
+      return out.stream;
+    };
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () => [],
+        speak: (u) => {
+          w.spoken = u.text;
+          u.onstart();
+        },
+        cancel: () => {},
+      },
+    });
+  });
+  await p.route("**/api/state*", async (r) => {
+    const response = await r.fetch(),
+      state = await response.json();
+    state.preferences.external = true;
+    state.ai.audio = true;
+    await r.fulfill({ response, json: state });
+  });
+  let clips = 0,
+    questions = 0;
+  await p.route("**/api/ai/transcribe", async (r) => {
+    const req = r.request();
+    expect(req.headers()["content-type"]).toContain("audio/webm");
+    expect(req.postDataBuffer()?.length).toBeGreaterThan(800);
+    clips++;
+    if (clips === 2) await new Promise((resolve) => setTimeout(resolve, 1200));
+    await r.fulfill({ json: { text: "How do I improve?" } }).catch(() => {});
+  });
+  await p.route("**/api/ai", (r) => {
+    questions++;
+    expect(r.request().postDataJSON()).toMatchObject({
+      voice: true,
+      question: "How do I improve?",
+    });
+    return r.fulfill({
+      contentType: "text/event-stream",
+      body: 'data: {"token":"Use examples."}\n\ndata: {"done":true,"sources":[]}\n\n',
+    });
+  });
+  await p.reload();
+  await button(p, "Explore HEM AI").click();
+  await p.getByLabel("Save chat").uncheck();
+  await expect(p.getByLabel("Speech input")).toHaveValue("groq");
+  await button(p, "Start voice").click();
+  await expect(p.locator(".caption")).toHaveText("speaking", {
+    timeout: 10000,
+  });
+  expect(await p.evaluate(() => (window as any).spoken)).toBe("Use examples.");
+  await button(p, "Interrupt and listen").click();
+  await expect.poll(() => clips, { timeout: 10000 }).toBe(2);
+  await p.keyboard.press("Escape");
+  await expect(button(p, "Start voice")).toBeVisible();
+  await p.waitForTimeout(1350);
+  expect(questions).toBe(1);
+  expect(await p.evaluate(() => (window as any).released)).toBe(2);
 });
 test("small screens, tablet and accessible mobile navigation", async ({
   page: p,

@@ -1,3 +1,5 @@
+Aceternity UI — Spotlight, Background Beams, Hover Border Gradient and Text Hover Effect. Used in the finished application under https://ui.aceternity.com/licence. Copyright remains with the respective authors.
+
 src/vendor/NumberTicker-LICENSE.md
 MIT License
 

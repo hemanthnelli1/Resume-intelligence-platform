@@ -19,3 +19,4 @@ playwright-report/
 .pytest_cache/
 .ruff_cache/
 *.log
+src/vendor/.aceternity/

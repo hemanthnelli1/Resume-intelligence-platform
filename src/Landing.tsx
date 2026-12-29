@@ -1,3 +1,8 @@
+import { Spotlight } from "./vendor/.aceternity/spotlight";
+import { BackgroundBeams } from "./vendor/.aceternity/background-beams";
+import { HoverBorderGradient } from "./vendor/.aceternity/hover-border-gradient";
+import { useReducedMotion, useInView } from "motion/react";
+import { useRef } from "react";
 import { useState, useEffect } from "react";
 import {
   ArrowUpRight,
@@ -29,11 +34,18 @@ function Demonstration() {
       .catch(() => fail(true));
   }
   useEffect(load, []);
+  const field = useRef<HTMLDivElement>(null),
+    visible = useInView(field),
+    reduced = useReducedMotion();
   const result = data?.result,
     issue = result?.issues.find((x) => x.title === "Weak verb"),
     m = data?.match;
   return (
-    <div className="demonstration" id="example">
+    <div className="demonstration" id="example" ref={field}>
+      <div className="lightStage" aria-hidden="true">
+        <Spotlight fill="#a03744" className="heroSpot" />
+        {visible && !reduced && <BackgroundBeams className="heroBeams" />}
+      </div>
       <svg className="field" viewBox="0 0 700 600" aria-hidden="true">
         <defs>
           <linearGradient id="tide">
@@ -178,7 +190,10 @@ export default function Landing() {
               <br />
               deserves more
               <br />
-              than <em>a score.</em>
+              than{" "}
+              <em>
+                a score<span className="redPoint">.</span>
+              </em>
             </h1>
             <p>
               Understand your resume, discover what’s missing, and build a
@@ -194,14 +209,19 @@ export default function Landing() {
                   Analyze my resume <ArrowRight />
                 </button>
               </Magnet>
-              <button
-                disabled={busy}
-                className="quiet"
-                onClick={() => launch(false, 12)}
+              <HoverBorderGradient
+                as="div"
+                containerClassName="voiceLink"
+                duration={2.2}
               >
-                <AudioLines />
-                Explore HEM AI
-              </button>
+                <button
+                  disabled={busy}
+                  className="quiet"
+                  onClick={() => launch(false, 12)}
+                >
+                  <AudioLines /> Explore HEM AI
+                </button>
+              </HoverBorderGradient>
             </div>
             <small>
               <LockKeyhole />

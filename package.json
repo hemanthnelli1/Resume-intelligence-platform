@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node src/vendor/prepare.mjs",
+    "prebuild": "node src/vendor/prepare.mjs",
     "build": "tsc --noEmit && vite build",
     "dev": "vite",
     "test": "playwright test",

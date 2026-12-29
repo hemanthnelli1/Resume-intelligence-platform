@@ -654,3 +654,127 @@ def test_only_completed_provider_streams_are_saved(monkeypatch, provider, finish
     assert bool(rows[-1].get("done")) is ok
     assert bool(rows[-1].get("error")) is not ok
     assert len(c.get("/api/state").json["messages"]) == int(ok)
+
+
+def test_citations_use_only_supplied_sources_and_distinguish_matches():
+    from nexhem.citations import normalize
+
+    sources = {
+        "Projects L14": "Built a Python deployment pipeline.",
+        "Skills": ["Python"],
+        "Resume v22": {"estimatedATS": 85},
+    }
+    text, matches = normalize(
+        "Built a Python deployment pipeline [S1, S2]. [L14] [Line 14] [s32] [Projects L88]",
+        sources,
+    )
+    assert text.count("[Projects L14]") == 3 and "[Skills]" in text
+    assert "L88" not in text and "s32" not in text and not matches
+    text, matches = normalize(
+        "The ATS score is 85. Describe the deployment pipeline.", sources
+    )
+    assert matches == ["Resume v22", "Projects L14"] and "[" not in text
+    assert normalize("Improve your resume.", sources) == ("Improve your resume.", [])
+    assert normalize("This is missing [S1].", {})[1] == []
+
+
+def test_voice_citation_stream_matches_saved_response(monkeypatch):
+    def answer(prompt):
+        assert "live voice call" in prompt
+        supplied = json.loads(prompt.split("\n")[-1])["evidence"]
+        first = next(
+            key for key, item in supplied.items() if item["label"] == "Experience L6"
+        )
+        yield "Python ["
+        yield first + "]."
+
+    monkeypatch.setattr(ai, "stream", answer)
+    c = login()
+    vid = analyze(c)
+    c.post("/api/profile", json={"external": True})
+    rows = events(
+        c.post(
+            "/api/ai",
+            json=dict(
+                voice=True,
+                tool="resume",
+                page="HEM AI",
+                context=True,
+                save=True,
+                version=vid,
+                question="Python API?",
+            ),
+        )
+    )
+    assert rows[-1]["answer"] == "Python [Experience L6]."
+    assert rows[-1]["answer"] == c.get("/api/state").json["messages"][0]["answer"]
+    assert rows[-1]["version"] == vid
+
+
+def test_voice_requires_consent_valid_audio_and_does_not_save(monkeypatch):
+    c = login()
+
+    def post(data):
+        return c.post(
+            "/api/ai/transcribe", data=data, content_type="audio/webm;codecs=opus"
+        )
+
+    clip = b"\x1aE\xdf\xa3" + b"0" * 300
+    assert post(clip).status_code == 403
+    c.post("/api/profile", json={"external": True})
+    assert post(clip).status_code == 503
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    assert post(b"x" * 120).status_code == 400
+    assert post(clip + b"a" * (1536 * 1024)).status_code == 400
+
+    class Reply:
+        status_code = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def json(self):
+            return dict(text="Explain Python", segments=[dict(no_speech_prob=0.02)])
+
+    def handle(url, **kwargs):
+        assert url.endswith("/audio/transcriptions")
+        assert kwargs["data"]["model"] == "whisper-large-v3-turbo"
+        assert kwargs["files"]["file"][1] == clip
+        return Reply()
+
+    monkeypatch.setattr(ai.requests, "post", handle)
+    assert post(clip).json == {"text": "Explain Python"}
+    assert not c.get("/api/state").json["messages"]
+    Reply.status_code = 429
+    assert "quota" in post(clip).json["error"]
+
+
+def test_voice_context_stays_within_the_call(monkeypatch):
+    prompts = []
+
+    def generate(prompt):
+        prompts.append(prompt)
+        yield "Understood."
+
+    monkeypatch.setattr(ai, "stream", generate)
+    c = login()
+    c.post("/api/profile", json={"external": True})
+    previous = {"question": "What is Python?", "answer": "A language."}
+    req = dict(
+        voice=True,
+        tool="general",
+        page="HEM AI",
+        question="How do I use it?",
+        context=False,
+        save=False,
+        recent=[previous],
+    )
+    assert events(c.post("/api/ai", json=req))[-1]["done"]
+    assert "Python" in prompts[-1]
+    assert not c.get("/api/state").json["messages"]
+    assert c.post("/api/ai", json=dict(req, recent=[previous] * 3)).status_code == 400
+    assert events(c.post("/api/ai", json=dict(req, voice=False)))[-1]["done"]
+    assert "Python" not in prompts[-1]

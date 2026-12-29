@@ -23,16 +23,15 @@ button {
   min-height: 40px;
 }
 button.solid {
-  background: #35e8d0;
-  border: 1px solid #35e8d0;
-  color: #062524;
+  background: #8e3341;
+  border: 1px solid #a54a57;
+  color: #fff6f6;
   box-shadow: none;
   font-weight: 750;
 }
 button.solid:hover:not(:disabled) {
-  background: #7cf5e5;
-  color: #041612;
-  box-shadow: 0 6px 24px #35e8d025;
+  background: #a33f4e;
+  color: white;
 }
 button.active,
 button[aria-pressed="true"]:not(.legend) {
@@ -78,7 +77,7 @@ a.link,
 .front {
   isolation: isolate;
   overflow: clip;
-  background: radial-gradient(ellipse at 81% 22%, #31cbb409, transparent 44%);
+  background: radial-gradient(ellipse at 74% 18%, #79253628, transparent 44%);
 }
 .frontNav,
 .frontNav nav,
@@ -130,7 +129,7 @@ a.link,
   margin: 28px 0 25px;
 }
 .copy em {
-  color: var(--aqua);
+  color: var(--redInk);
   font-style: normal;
 }
 .copy p {
@@ -259,8 +258,8 @@ a.link,
   right: 0;
   top: 37%;
   height: 1px;
-  background: linear-gradient(90deg, transparent, var(--aqua), transparent);
-  box-shadow: 0 0 18px var(--aqua);
+  background: linear-gradient(90deg, transparent, var(--red), transparent);
+  box-shadow: 0 0 9px var(--red);
   animation: scan 6s infinite ease-in-out alternate;
 }
 @keyframes scan {
@@ -284,7 +283,7 @@ a.link,
   padding: 3cqw;
   box-shadow:
     0 33px 78px #02071755,
-    0 0 50px #35e8d012;
+    0 0 50px #b34a5310;
 }
 .lens > div:first-child span {
   gap: 8px;
@@ -301,7 +300,7 @@ a.link,
   height: 7px;
   border-radius: 50%;
   background: var(--aqua);
-  box-shadow: 0 0 12px var(--aqua);
+  box-shadow: 0 0 5px var(--aqua);
 }
 .status i:not(.live) {
   background: var(--muted);
@@ -511,7 +510,7 @@ aside nav small {
   left: 0;
   right: 0;
   height: 2px;
-  background: var(--aqua);
+  background: var(--red);
   transform: scaleX(0);
   transition: transform 0.2s ease;
 }
@@ -1067,7 +1066,7 @@ meter::-moz-meter-bar {
   text-align: center;
   color: #f4f7fa;
   background:
-    radial-gradient(ellipse at 50% 100%, #02495466, transparent 65%), #050d19;
+    radial-gradient(ellipse at 50% 110%, #5f252c6b, transparent 63%), #050d19;
   padding: 26px 0 30px;
   gap: 14px;
 }
@@ -1078,11 +1077,11 @@ meter::-moz-meter-bar {
   display: flex;
   gap: 10px;
   align-items: center;
-  color: #91f6ea;
+  color: #98c6c0;
   letter-spacing: 0.18em;
 }
 .caption i {
-  background: #35e8d0;
+  background: #70b7ae;
 }
 .soundscape small {
   color: #a8c6d4;
@@ -1100,7 +1099,7 @@ meter::-moz-meter-bar {
   margin: 8px 0;
 }
 .soundscape button {
-  color: #d9fffa;
+  color: #c3d4dc;
   background: #0c242e;
   border: 1px solid #275561;
   border-radius: 50%;
@@ -1108,13 +1107,13 @@ meter::-moz-meter-bar {
   width: 46px;
 }
 .soundscape button.talk {
-  background: #35e8d0;
+  background: #70b7ae;
   color: #002225;
   width: 68px;
   height: 68px;
   box-shadow:
-    0 0 0 6px #35e8d014,
-    0 0 28px #35e8d035;
+    0 0 0 6px #70b7ae14,
+    0 0 28px #70b7ae35;
 }
 .soundscape .talk svg {
   width: 28px;
@@ -1533,4 +1532,511 @@ progress {
   .stage main.route1 {
     padding-block: 18px;
   }
+}
+
+/* Signal accents and Aceternity component surfaces */
+:root {
+  --red: #b44a55;
+  --redInk: #d78287;
+}
+[data-theme="light"] {
+  --red: #96323d;
+  --redInk: #862735;
+}
+.redPoint,
+.actions .quiet svg,
+.logo svg path:nth-child(2) {
+  color: var(--red);
+  fill: var(--red);
+}
+.actions .quiet svg {
+  fill: none;
+}
+.lightStage {
+  position: absolute;
+  inset: -28% -35%;
+  z-index: -1;
+  pointer-events: none;
+  mask-image: radial-gradient(ellipse, #000 42%, transparent 72%);
+}
+.heroSpot {
+  position: absolute;
+  inset: -24% auto auto -22%;
+  width: 118%;
+  height: 124%;
+  opacity: 0.6;
+  animation: lightEnter 1.6s both;
+}
+@keyframes lightEnter {
+  from {
+    opacity: 0;
+    transform: translate(-10%, -12%);
+  }
+}
+.heroBeams {
+  position: absolute;
+  inset: 3% -23%;
+  transform: rotate(-22deg) scaleX(-1);
+  opacity: 0.92;
+}
+.heroBeams svg {
+  overflow: visible;
+}
+.actions .voiceLink {
+  position: relative;
+  border-radius: 9px;
+  isolation: isolate;
+  background: var(--line);
+  padding: 1.5px;
+  display: flex;
+}
+.actions .voiceLink > div:first-child {
+  z-index: 1;
+  display: flex;
+  flex: 1;
+}
+.actions .voiceLink > div:nth-child(2) {
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  filter: blur(0.6px) !important;
+}
+.actions .voiceLink > div:last-child {
+  display: none;
+}
+.actions .voiceLink button.quiet {
+  flex: 1;
+  background: var(--bg);
+  border: 0;
+}
+.actions .voiceLink button.quiet:hover {
+  background: var(--raised);
+}
+.signalMark {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  margin-left: 13px;
+  vertical-align: middle;
+  transform: translateY(-2px);
+}
+.signalMark i {
+  height: 10px;
+  background: var(--red);
+  width: 3px;
+  border-radius: 3px;
+}
+.signalMark i:nth-child(even) {
+  height: 19px;
+}
+.signalMark i:nth-child(3) {
+  height: 28px;
+}
+.signature {
+  display: block;
+  padding: 36px 0 44px;
+  container-type: inline-size;
+}
+.signature .credit,
+.signature .creatorLinks,
+.signature .credit span,
+.signature nav a {
+  display: flex;
+  align-items: center;
+}
+.signature .credit,
+.signature .creatorLinks {
+  justify-content: space-between;
+  gap: 22px;
+}
+.signature .credit span {
+  gap: 14px;
+  font-family: var(--display);
+  font-weight: 550;
+  font-size: clamp(15px, 1.8cqw, 24px);
+  letter-spacing: -0.035em;
+  color: var(--text);
+}
+.credit span svg {
+  width: clamp(36px, 4.4cqw, 60px);
+  height: auto;
+  stroke: var(--red);
+  stroke-linecap: square;
+  stroke-width: 3.2;
+  fill: none;
+}
+.creditRule {
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(to right, var(--red), var(--line) 45%);
+}
+.credit button {
+  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  color: var(--text);
+  background: transparent;
+  flex-shrink: 0;
+}
+.credit button:hover {
+  border-color: var(--red);
+  color: var(--red);
+}
+.creator {
+  position: relative;
+  aspect-ratio: 8/1;
+  margin: 1.6cqw 0 2cqw;
+  isolation: isolate;
+}
+.signature .creator strong {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(50%);
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.signature .creator strong::after {
+  display: none;
+}
+.creatorArt {
+  position: absolute;
+  inset: 0 2.6% 0 -0.35%;
+  user-select: none;
+}
+.creatorArt svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.creatorArt text {
+  font: 700 122px var(--display);
+  letter-spacing: -0.028em;
+}
+.creatorArt text:first-of-type {
+  stroke: var(--aqua);
+  fill: none;
+}
+.creatorArt text:nth-of-type(2) {
+  fill: var(--text);
+  stroke: var(--text);
+}
+.creatorArt text:last-child {
+  fill: url(#textGradient);
+  stroke-width: 3px;
+}
+.creator i {
+  position: absolute;
+  bottom: 26%;
+  right: 0;
+  width: 2.05cqw;
+  aspect-ratio: 1;
+  background: var(--red);
+  border-radius: 50%;
+}
+.creatorBars {
+  width: 12cqw;
+  height: 22px;
+  background: repeating-linear-gradient(
+    112deg,
+    var(--red) 0 2px,
+    transparent 2px 6px
+  );
+  mask-image: linear-gradient(to right, transparent, #000);
+}
+.signature nav a {
+  gap: 5px;
+  font-size: clamp(14px, 1.5cqw, 18px);
+  color: var(--muted);
+  font-weight: 600;
+}
+.signature nav a:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.signature nav a svg {
+  color: var(--red);
+  width: 17px;
+  height: 17px;
+  transition: transform 0.2s;
+}
+.signature nav a:hover svg {
+  transform: translate(2px, -3px);
+}
+@container (max-width:520px) {
+  .signature .credit {
+    gap: 12px;
+  }
+  .signature .credit span {
+    font-size: 16px;
+    gap: 9px;
+  }
+  .creator {
+    margin: 18px 0 20px;
+  }
+  .creatorBars {
+    display: none;
+  }
+  .signature nav {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .signature nav a {
+    font-size: 13px;
+    gap: 2px;
+  }
+  .signature nav a svg {
+    width: 14px;
+  }
+}
+/* Live conversation */
+.voiceGrid {
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+}
+.soundscape {
+  padding: 24px 0;
+  gap: 12px;
+  min-width: 0;
+}
+.soundscape .controls {
+  gap: 14px;
+}
+.soundscape .controls button {
+  padding: 0;
+  flex-shrink: 0;
+}
+.soundscape .controls .startLive,
+.soundscape .controls .hangup {
+  border-radius: 30px;
+  width: auto;
+  padding: 0 23px;
+  gap: 9px;
+  font-weight: 700;
+  font-size: 16px;
+  height: 54px;
+}
+.soundscape .controls .startLive {
+  background: #933845;
+  border-color: #b75560;
+  color: #fff;
+  box-shadow:
+    0 0 0 5px #b34a5310,
+    0 0 30px #85333c15;
+}
+.soundscape .controls .startLive:hover:enabled {
+  background: #a9404d;
+}
+.soundscape .controls .hangup {
+  background: #892c3b;
+  border-color: #b4505d;
+  color: white;
+}
+.soundscape .controls .hangup:hover {
+  background: #a43847;
+}
+.soundscape .controls .talk {
+  width: 54px;
+  height: 54px;
+}
+.soundscape .controls .talk:disabled {
+  color: #de8c94;
+  background: #301625;
+  border-color: #b6495560;
+  box-shadow: 0 0 22px #b6495525;
+  opacity: 1;
+}
+.soundscape[data-phase="listening"] .caption,
+.soundscape[data-phase="error"] .caption {
+  color: #df989e;
+}
+.soundscape:is([data-phase="listening"], [data-phase="error"]) .caption i {
+  background: #b64955;
+  box-shadow: 0 0 15px #b64955;
+}
+.voiceChoices {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 91%;
+  justify-content: center;
+}
+.voiceChoices select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 12px;
+  width: auto;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.voiceChoices select:only-child {
+  max-width: 260px;
+}
+.voiceCue {
+  max-width: 90%;
+  font-weight: 550;
+  line-height: 1.4;
+  max-height: 86px;
+  overflow: auto;
+  padding: 0 10px;
+  color: #ecfaff;
+  overflow-wrap: anywhere;
+}
+.soundscape .failure {
+  margin: 5px 16px;
+  max-width: 400px;
+  color: #ffaab2;
+  background: #321522;
+  border-radius: 6px;
+}
+.conversation {
+  min-width: 0;
+}
+.onCall .conversation {
+  justify-content: flex-start;
+}
+.onCall .conversation .transcript {
+  max-height: 65vh;
+}
+.answer div.matchedQuote {
+  display: flex;
+  gap: 5px 9px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  padding: 9px 12px;
+  border-left: 2px solid var(--red);
+  background: var(--wash);
+}
+.answer div.matchedQuote small {
+  flex-basis: 100%;
+}
+.answer .spokenSource,
+.answer div.matchedQuote .spokenSource {
+  line-height: 1.5;
+  padding: 1px 5px;
+  font-size: 13px;
+  border: 1px solid var(--stroke);
+  background: var(--wash);
+  color: var(--aqua);
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+.answer .spokenSource:hover {
+  border-color: var(--red);
+}
+@media (max-width: 1040px) and (min-width: 841px) {
+  .voiceGrid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .controls button.startLive {
+    padding: 0 16px;
+  }
+}
+@media (max-width: 840px) {
+  .voiceGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .soundscape .controls {
+    gap: 10px;
+  }
+  .soundscape .controls button.startLive,
+  .soundscape .controls button.hangup {
+    padding: 0 16px;
+    gap: 6px;
+    font-size: 15px;
+  }
+  .voiceChoices {
+    max-width: 93%;
+    gap: 6px;
+  }
+  .voiceChoices select {
+    font-size: 13px;
+  }
+}
+@media (max-width: 390px) {
+  .soundscape .controls button.startLive {
+    max-width: 140px;
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .heroSpot,
+  .signature {
+    animation: none;
+  }
+  .creatorArt text:last-child {
+    display: none;
+  }
+}
+@media print {
+  .signature {
+    display: none !important;
+  }
+}
+
+aside nav button.active,
+.switches button[aria-pressed="true"]:not(.legend) {
+  color: var(--redInk);
+}
+aside nav button.active {
+  box-shadow: inset 3px 0 var(--red);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+}
+aside nav button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--red) 35%, transparent);
+  color: var(--text);
+}
+.front .kicker,
+.frontNav button.outline svg,
+.front .stepper,
+.front .steps svg,
+.front .link {
+  color: var(--redInk);
+}
+.front .folio {
+  background: linear-gradient(
+    148deg,
+    color-mix(in srgb, var(--panel) 78%, #732932),
+    var(--panel) 54%
+  );
+}
+.front .filebar svg,
+.front .folioText .lit {
+  color: var(--redInk);
+}
+.front .folioText .lit {
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  border-color: var(--red);
+}
+.front .demoNav button[aria-pressed="true"] {
+  color: var(--redInk);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  border-color: color-mix(in srgb, var(--red) 50%, transparent);
+}
+.front .field {
+  opacity: 0.18;
+}
+.front .field stop:nth-child(2) {
+  stop-color: var(--red);
+}
+.front .lens i,
+.caption i {
+  background: var(--red);
+  box-shadow: none;
+}
+.voiceGrid .soundscape .controls .talk {
+  background: #253c40;
+  color: #b3d7d0;
+  border-color: #405b61;
+  box-shadow: none;
+}
+.creatorArt text:nth-of-type(2) {
+  stroke: none;
+  fill: url(#signatureInk) var(--text);
+}
+.signature {
+  --inkEnd: #b85e68;
+}
+[data-theme="light"] .signature {
+  --inkEnd: #85303b;
 }

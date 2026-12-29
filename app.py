@@ -47,6 +47,7 @@ from nexhem import (
     analysis as a,
     providers as ai,
     proof,
+    citations,
     documents as docs,
     interview,
 )
@@ -1035,14 +1036,17 @@ def redact(s):
 def retrieve(c, v, j, tool, question):
     sources = {}
     if v:
-        items = db.rows(c, db.evidence, db.evidence.c.version == v["id"])
+        items = [
+            r
+            for r in db.rows(c, db.evidence, db.evidence.c.version == v["id"])
+            if not r["source"].startswith("Contact ")
+        ]
         query = a.vectors([question])[0]
         top = sorted(
             items, key=lambda r: a.similarity(query, r["embedding"]), reverse=True
         )[:6]
         for r in top:
-            if not r["source"].startswith("Contact "):
-                sources[r["source"]] = redact(r["body"][:420])
+            sources.setdefault(r["source"], redact(r["body"][:420]))
         sources["Resume v" + str(v["id"])] = {
             "dimensions": v["data"]["dimensions"],
             "estimatedATS": v["score"],
@@ -1186,6 +1190,15 @@ def rewrite():
     return {"revision": revision}
 
 
+@app.post("/api/ai/transcribe")
+def voice_input():
+    if not g.pref.get("external"):
+        abort(403)
+    if not request.content_length or request.content_length > 1536 * 1024:
+        raise ValueError("Keep voice questions under 30 seconds.")
+    return {"text": ai.transcribe(request.get_data(cache=False), request.mimetype)}
+
+
 @app.post("/api/ai")
 def assistant():
     d = data()
@@ -1206,6 +1219,23 @@ def assistant():
                 for x in db.rows(c, db.messages, db.messages.c.conversation == cid)[:2]
                 if x["data"].get("version") == (v["id"] if v else None)
             ][::-1]
+    if (
+        d.get("voice") is True
+        and d.get("recent") is not None
+        and not (d.get("save") is True and d.get("context") is True)
+    ):
+        recent = d["recent"]
+        if (
+            not isinstance(recent, list)
+            or len(recent) > 2
+            or not all(isinstance(r, dict) for r in recent)
+        ):
+            raise ValueError("Invalid call history.")
+        if recent:
+            sources["Recent chat"] = [
+                (redact(value(r, "question", 240)), redact(value(r, "answer", 300)))
+                for r in recent
+            ]
     # Preserve the entire question and omit whole low-priority sources when
     # necessary. Never cut serialized JSON or cite evidence that was omitted.
     selected = {}
@@ -1216,11 +1246,21 @@ def assistant():
             selected[label] = record
             budget -= cost
     sources = selected
+    evidence = {
+        f"S{i}": {"label": label, "content": content}
+        for i, (label, content) in enumerate(sources.items(), 1)
+    }
+    voice = d.get("voice") is True
     prompt = (
         TOOLS[tool]
+        + (
+            " This is a live voice call. Answer conversationally in the language of the question, in one or two short sentences, up to 55 words. Write numeric scores as digits. Append evidence IDs in brackets for the screen. Avoid headings and markdown lists."
+            if voice
+            else ""
+        )
         + "\n"
         + json.dumps(
-            {"workspace": page, "request": redact(question), "evidence": sources},
+            {"workspace": page, "request": redact(question), "evidence": evidence},
             ensure_ascii=False,
         )
     )
@@ -1230,7 +1270,9 @@ def assistant():
         for token in ai.stream(prompt):
             reply += token
             yield {"token": token}
+        reply, related = citations.normalize(reply, sources)
         meta = dict(
+            related=related,
             sources=list(sources),
             tool=tool,
             page=page,
@@ -1246,7 +1288,7 @@ def assistant():
                     answer=reply,
                     data=meta,
                 )
-        yield {"done": True, **meta}
+        yield {"done": True, "answer": reply, **meta}
 
     return events(process(), "ai")
 

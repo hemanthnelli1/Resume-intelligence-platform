@@ -1,5 +1,7 @@
 # NEXHEM redesign review
 
+**Voice and visual update** · The subsequent release added hands-free voice calls, normalized citations, a quieter burgundy and teal palette, and four official free Aceternity UI components. This supersedes the initial color, speech and component decisions recorded below. See [the current voice guide](AI_INTEGRATION.md).
+
 The checklist follows the 29 sections of the redesign brief. Line ranges refer to the supplied 900-line document, including blank separators. A checked heading means the section has been reviewed. The entries distinguish implementation, tests, design choices, release steps and remaining limits. See the [test report](TEST_REPORT.md) for executed checks.
 
 The previous live version was [9e2afdc](https://github.com/hemanthnelli1/Resume-intelligence-platform/commit/9e2afdc4a6bb98ec5732a267392cd5cdbd6942ed). Existing accounts and documents use the same schema. Historical analyses keep their stored results. New analyses use ATS-2.0.
@@ -36,7 +38,7 @@ The previous live version was [9e2afdc](https://github.com/hemanthnelli1/Resume-
   - **135–150 · Review** · [Hierarchy](screenshots/nexhem-overview.png) — Large type, fine dividers, evidence rows and purposeful charts keep focus on the current decision. Limited glow to interaction cues and the voice visualization.
 
 - [x] **5. Component selection**
-  - **151–154 · Limit** · [Component sources](dist/assets/component-notices.txt) — Registry sources and terms reviewed. Two adapted components and original interactions ship. Aceternity source is excluded due to unclear redistribution rights.
+  - **151–154 · Limit** · [Component sources](dist/assets/component-notices.txt) — Registry sources and terms reviewed. Two adapted components and original interactions ship. Four additional Aceternity components now ship in compiled form only.
   - **155–163 · Choice** · [Backgrounds](src/Landing.tsx) — Original dot grid, soft focal light and SVG curves support the sample. No aurora, bento grid or moving gradient border to compete with the document.
   - **164–169 · Choice** · [Navigation effects](src/design.css) — Responsive grids and selected tab states. Chose stable headings and simple page transitions over floating docks, generated text and pinned scroll effects.
   - **170–174 · Choice** · [Score and action](src/Overview.tsx) — Motion number ticker and circular progress show the calculated score. Landing actions have hover feedback. Document scanner is original. No border beam or generic animated beam package.
@@ -98,7 +100,7 @@ The previous live version was [9e2afdc](https://github.com/hemanthnelli1/Resume-
 
 - [x] **17. Evidence Intelligence**
   - **546–549 · Implemented** · [Evidence](src/Results.tsx) — Skills point to extracted lines. Requirement matches link to those lines. HEM AI exposes supplied sources and makes matching inline labels clickable. The browser test follows a citation to the correct quote.
-  - **550–551 · Limit** · [Attribution](src/Assistant.tsx) — The model is asked to cite each observation. Navigation only resolves labels actually supplied to the provider. An interpretation may be wrong or lack an inline citation. Per-claim verification is manual.
+  - **550–551 · Limit** · [Attribution](src/Assistant.tsx) — The model receives indexed sources. The server resolves IDs and aliases against the supplied evidence. Text matches are distinguished from model citations. An interpretation may be wrong or lack an inline citation. Per-claim verification is manual.
   - **552–561 · Implemented** · [Confidence](src/Results.tsx) — Explicit mentions display their original words, section and line, including Python in the demo. Proficiency, inferred stage, possible requirement overlaps and missing proof are labeled separately.
   - **562–565 · Implemented** · [Shared context](app.py) — Version-owned evidence supports report, matching, career tools and optional bounded retrieval for HEM AI. Contact sections are excluded and common identifiers are redacted.
 
@@ -170,7 +172,7 @@ The previous live version was [9e2afdc](https://github.com/hemanthnelli1/Resume-
 
 - [Magic UI Number Ticker](https://magicui.design/r/number-ticker.json) uses Motion in [Overview](src/Overview.tsx). The [adapted implementation](src/vendor/NumberTicker.tsx) includes the upstream MIT notice in the distribution. Reduced-motion mode shows the result directly.
 - [React Bits Magnet](https://reactbits.dev/r/Magnet-TS-CSS.json) handles the landing action. The [implementation](src/vendor/Magnet.tsx) bounds movement and respects reduced motion. Its MIT plus Commons Clause terms permit use in this application and restrict redistribution as a standalone component.
-- Reviewed the [Aceternity upload pattern](https://ui.aceternity.com/components/file-upload) and [site terms](https://ui.aceternity.com/terms). The public source redistribution rights were unclear. The uploader and dot grid use original code. No Aceternity implementation is bundled.
+- Reviewed the [Aceternity upload pattern](https://ui.aceternity.com/components/file-upload) and [site terms](https://ui.aceternity.com/terms). The public source redistribution rights were unclear. The uploader and dot grid use original code. The updated application uses the official Spotlight, Background Beams, Hover Border Gradient and Text Hover Effect. The [free tier](https://ui.aceternity.com/pricing) and [license](https://ui.aceternity.com/licence) permit finished applications. [Build preparation](src/vendor/prepare.mjs) checks pinned upstream digests and adapts the components in a local, ignored folder. The source files are excluded from Git and the Docker context.
 - [Component and font notices](dist/assets/component-notices.txt) and [dependency notices](dist/assets/third-party-licenses.md) ship with the app. The build runs on React 19, TypeScript and Vite.
 
 ## Remaining verification

@@ -8,9 +8,15 @@ NEXHEM connects resume lines to projects, skills and target roles. Compare a job
 
 ![NEXHEM sample profile in dark mode](screenshots/nexhem-overview.png)
 
+## Talk to HEM AI
+
+Open **Explore HEM AI** or use the HEM AI workspace. Enable external AI, choose your input and press **Start voice**. Allow the mic and speak. Pause to send automatically. The assistant replies aloud and listens for your next question. Tap the mic to interrupt or **End call** to stop. For a resume-specific answer, open a saved report or the full sample first.
+
+Groq Whisper sends short recordings to Groq through the application server. Browser speech may use its own remote recognition provider. Review [voice privacy, limits and citation behavior](AI_INTEGRATION.md) before starting.
+
 ## Try it locally
 
-Use Python 3.11 and Node 24. From the project directory in PowerShell, run the following.
+Use Python 3.11 and Node 24. The first build and development startup retrieve four free Aceternity UI registry items and verify pinned content digests. Their source files stay local and ignored. Only the compiled application ships. From the project directory in PowerShell, run the following.
 
 ```powershell
 python -m venv .venv
@@ -34,7 +40,7 @@ For live frontend development, leave Flask running and start `npm run dev` in an
 | Job Match | Check stated requirements, related foundations and unverified skills. The separate weighted job score counts required and unspecified skills twice. |
 | Resume Studio | Move sections, edit and undo, inspect a proposed rewrite and preview its effect using the saved rubric. Save a fresh analysis. Confirm facts before TXT, DOCX or browser PDF export. |
 | Career Intelligence | Expand the skill map or use its list. Explore roles and projects, build a roadmap, practice interviews, inspect public project files and track applications. |
-| HEM AI | Ask questions in a full conversation view. Opt in to external processing, choose context and chat retention, then type or dictate. Speech features depend on browser support. |
+| HEM AI | Ask questions in a full conversation view. Opt in to external processing, choose context and chat retention, then type or start a hands-free call. Speech features depend on browser support. |
 | Analysis History | Compare or restore text from previous snapshots. Older reports keep their original scores. |
 | Settings | Manage theme, profile, consent, diagnostics, exports and deletion. |
 | Help and Feedback | Read guidance and open an issue without disclosing personal information. |
@@ -44,6 +50,8 @@ For live frontend development, leave Flask running and start `npm run dev` in an
 ![HEM AI with the audio visualization](screenshots/nexhem-hem-ai.png)
 
 See the [29-section review](REDESIGN_REVIEW.md) for decisions, evidence and outstanding limits. The [component notices](dist/assets/component-notices.txt) and [dependency notices](dist/assets/third-party-licenses.md) ship with the client.
+
+![Creator signature](screenshots/nexhem-signature.png)
 
 ## Architecture
 

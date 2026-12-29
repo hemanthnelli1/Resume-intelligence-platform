@@ -24,7 +24,8 @@ import {
   Check,
   ArrowRight,
 } from "lucide-react";
-import { FileSearch, CircleHelp } from "lucide-react";
+import { TextHoverEffect } from "./vendor/.aceternity/text-hover-effect";
+import { FileSearch, CircleHelp, ArrowUp, ArrowUpRight } from "lucide-react";
 export const pages = [
   "Overview",
   "Resume Analyzer",
@@ -581,21 +582,50 @@ export function Tabs({ items, value, onChange, label = "Sections" }) {
 export function Signature() {
   return (
     <footer className="signature">
-      <div>
-        <span>Designed &amp; built by</span>
-        <strong>HEMANTH NELLI.</strong>
+      <div className="credit">
+        <span>
+          <svg aria-hidden="true" viewBox="0 0 44 32">
+            <path d="M4 27 13 5m5 22L27 5M12 16h12m-1 11 9-22 1 22L42 5" />
+          </svg>
+          Designed &amp; built by
+        </span>
+        <div className="creditRule" aria-hidden="true" />
+        <button
+          aria-label="Back to top"
+          title="Back to top"
+          onClick={() =>
+            window.scrollTo({
+              top: 0,
+              behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+                ? "instant"
+                : "smooth",
+            })
+          }
+        >
+          <ArrowUp />
+        </button>
       </div>
-      <nav aria-label="Creator links">
-        {[
-          ["GitHub", "https://github.com/hemanthnelli1"],
-          ["LinkedIn", "https://linkedin.com/in/hemanthnelli"],
-          ["Portfolio", "https://hemanthnelliportfolio.vercel.app/"],
-        ].map(([title, url]) => (
-          <a href={url} target="_blank" key={url} rel="noreferrer">
-            {title} ↗
-          </a>
-        ))}
-      </nav>
+      <div className="creator">
+        <strong>HEMANTH NELLI.</strong>
+        <div aria-hidden="true" className="creatorArt">
+          <TextHoverEffect text="HEMANTH NELLI" duration={0.16} />
+        </div>
+        <i aria-hidden="true" />
+      </div>
+      <div className="creatorLinks">
+        <nav aria-label="Creator links">
+          {[
+            ["GitHub", "https://github.com/hemanthnelli1"],
+            ["LinkedIn", "https://linkedin.com/in/hemanthnelli"],
+            ["Portfolio", "https://hemanthnelliportfolio.vercel.app/"],
+          ].map(([title, url]) => (
+            <a href={url} target="_blank" key={url} rel="noreferrer">
+              {title} <ArrowUpRight />
+            </a>
+          ))}
+        </nav>
+        <div className="creatorBars" aria-hidden="true" />
+      </div>
     </footer>
   );
 }

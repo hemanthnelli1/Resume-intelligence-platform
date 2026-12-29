@@ -36,7 +36,7 @@ export default function Orb({
           : 0;
     const speed = phase === "thinking" ? 1.45 : 0.3,
       dark = phase === "error",
-      tone = dark ? "255,137,122" : "53,232,208";
+      tone = dark ? "191,82,91" : "82,163,156";
     const small = w < 490 || (navigator.hardwareConcurrency || 4) < 4;
     const x = w / 2,
       y = h / 2,
@@ -55,7 +55,7 @@ export default function Orb({
       c.fill();
     };
     radial(R * 1.62, [
-      [0, "rgba(" + tone + ",.24)"],
+      [0, "rgba(" + tone + ",.15)"],
       [0.62, "rgba(" + tone + ",.15)"],
       [1, "rgba(" + tone + ",0)"],
     ]);
@@ -79,9 +79,9 @@ export default function Orb({
     radial(R, [
       [0, "#031322"],
       [0.55, "#042234"],
-      [0.84, "#053a45"],
-      [0.99, "rgba(" + tone + ",.75)"],
-      [1, "#baffff"],
+      [0.84, "#0a303b"],
+      [0.99, "rgba(" + tone + ",.56)"],
+      [1, "#a6d4d3"],
     ]);
     c.globalCompositeOperation = "lighter";
     // Rotating 3D surface; the projected curves brighten toward the silhouette.
@@ -110,7 +110,7 @@ export default function Orb({
         if (i === 0) c.moveTo(px, py);
         else c.lineTo(px, py);
       }
-      c.strokeStyle = "rgba(" + tone + "," + (j % 6 === 0 ? 0.39 : 0.125) + ")";
+      c.strokeStyle = "rgba(" + tone + "," + (j % 6 === 0 ? 0.31 : 0.11) + ")";
       c.lineWidth = 0.74;
       c.stroke();
     }
@@ -129,7 +129,12 @@ export default function Orb({
           (1 + plasma * (0.8 + energy) + 0.025 * Math.cos(angle * 2 + k + rot));
         c.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
       }
-      c.strokeStyle = k % 3 ? "rgba(" + tone + ",.4)" : "rgba(123,206,255,.48)";
+      c.strokeStyle =
+        k === 1 || (phase === "listening" && k % 3 === 0)
+          ? "rgba(174,69,80,.68)"
+          : k % 3
+            ? "rgba(" + tone + ",.4)"
+            : "rgba(122,174,197,.39)";
       c.lineWidth = k % 3 ? 0.7 : 1.25;
       c.stroke();
     }
@@ -141,7 +146,9 @@ export default function Orb({
       const u = Math.cos(a) * r * factor,
         v = Math.sin(a) * r * factor;
       c.fillStyle =
-        "rgba(" + tone + "," + (0.48 + 0.36 * Math.sin(2 * t + i)) + ")";
+        i % 13 === 0
+          ? "rgba(185,86,94,.89)"
+          : "rgba(" + tone + "," + (0.48 + 0.36 * Math.sin(2 * t + i)) + ")";
       c.fillRect(u, v, 1 + (i % 3) * 0.5, 1 + (i % 3) * 0.5);
     }
     c.restore();

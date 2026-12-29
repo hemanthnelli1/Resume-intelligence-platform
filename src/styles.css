@@ -18,16 +18,16 @@
   --line: #222d42;
   --muted: #94a3b8;
   --text: #f4f7fa;
-  --violet: #65cfff;
-  --accent: #35e8d0;
-  --aqua: #35e8d0;
-  --green: #34d399;
+  --violet: #80b4c7;
+  --accent: #73b9b0;
+  --aqua: #73b9b0;
+  --green: #72b69c;
   --warn: #fbbf24;
   --bad: #f87171;
-  --tint: #35e8d01c;
+  --tint: #73b9b01c;
   --deep: #0d222a;
   --display: Space, Manrope, sans-serif;
-  --cyan: #65cfff;
+  --cyan: #80b4c7;
   --mono: "JetBrains Mono", monospace;
 }
 [data-theme="light"] {
@@ -128,7 +128,7 @@ button.active,
 button[aria-pressed="true"]:not(.legend) {
   color: var(--violet);
   background: var(--tint);
-  border-color: #35e8d055;
+  border-color: #73b9b055;
 }
 .ghost,
 .icon,
@@ -440,7 +440,7 @@ aside nav button svg {
   font-weight: 650;
   display: grid;
   place-items: center;
-  border: 1px solid #35e8d04a;
+  border: 1px solid #73b9b04a;
   text-transform: uppercase;
   padding: 0;
 }
@@ -659,7 +659,7 @@ details > * + *,
 }
 .welcome {
   background:
-    radial-gradient(ellipse at 18% 50%, #35e8d011, transparent 58%),
+    radial-gradient(ellipse at 18% 50%, #73b9b011, transparent 58%),
     var(--panel);
 }
 .qualitybody {
@@ -805,13 +805,13 @@ button.list {
   border-radius: 7px;
   background: var(--tint);
   color: var(--violet);
-  border: 1px solid #35e8d022;
+  border: 1px solid #73b9b022;
   overflow-wrap: anywhere;
 }
 .tags.green span {
-  background: #35e8d011;
+  background: #73b9b011;
   color: var(--aqua);
-  border-color: #35e8d022;
+  border-color: #73b9b022;
 }
 .tags.warn span {
   background: #fbbf2410;
@@ -922,7 +922,7 @@ button.list {
   background: #d9f5f4;
 }
 ins {
-  background: #34d39928;
+  background: #72b69c28;
   color: var(--green);
 }
 del {

@@ -1034,6 +1034,22 @@ def retrieve(c, v, j, tool, question):
     return sources
 
 
+METRIC = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?%?")
+
+
+def protect_metrics(line):
+    # Let the provider edit the wording without spelling out, rounding or
+    # replacing measured values. Restore these tokens only on the server.
+    slots = {}
+
+    def remember(match):
+        key = f"[[N{len(slots)}]]"
+        slots[key] = match.group()
+        return key
+
+    return METRIC.sub(remember, line), slots
+
+
 @app.post("/api/ai/rewrite")
 def rewrite():
     if not g.pref.get("external"):
@@ -1041,10 +1057,13 @@ def rewrite():
     d = data()
     original = value(d, "line", 3000)
     role = value(d, "role", 140, True)
+    line, slots = protect_metrics(redact(original))
     prompt = (
-        "Improve the clarity of this resume line for the role. Preserve facts and every number. "
-        "Do not add qualifications, skills, claims or metrics. Return only JSON with one string field named revision.\n"
-        + json.dumps(dict(line=redact(original), role=redact(role)))
+        "Edit this resume line for clarity. Keep the original language and facts. "
+        "Copy each placeholder such as [[N0]] exactly once, unchanged, in its original order. "
+        "Never spell out or add numbers. Do not add qualifications, technologies, claims, "
+        "metrics, citations or formatting. Return only JSON with one string field named revision.\n"
+        + json.dumps(dict(line=line, role=redact(role)))
     )
     raw = (
         "".join(ai.stream(prompt))
@@ -1058,15 +1077,16 @@ def rewrite():
         if not isinstance(parsed, dict) or set(parsed) != {"revision"}:
             raise ValueError()
         revision = value(parsed, "revision", 3500)
+        if re.findall(r"\[\[N\d+\]\]", revision) != list(slots):
+            raise ValueError()
+        revision = re.sub(r"\[\[N\d+\]\]", lambda m: slots[m.group()], revision)
         if (
             "\n" in revision
             or "[redacted]" in revision
             or set(a.detect(revision)) - set(a.detect(original))
         ):
             raise ValueError()
-        if sorted(re.findall(r"\d+(?:\.\d+)?%?", revision)) != sorted(
-            re.findall(r"\d+(?:\.\d+)?%?", original)
-        ):
+        if METRIC.findall(revision) != METRIC.findall(original):
             raise ValueError()
     except ValueError:
         raise ai.Unavailable(

@@ -7,7 +7,7 @@ The baseline was commit `806c531`. The new application replaces the upload and r
 | Check | Observed result |
 | --- | --- |
 | TypeScript and Vite production build | Passed using Node 24. Frontend routes and the Markdown renderer load as separate chunks. |
-| Python 3.11, Pytest | 32 passed. Includes generated PDF, DOCX and text fixtures, previews, bad MIME, mismatched content, encrypted and empty scans, size limits, skill aliases, heading detection, weighted scoring, job gaps, CSRF, rate limiting, accounts, cross-user denial, deletion, draft isolation, provider faults, rewrite validation, Render readiness and OCR download integrity. |
+| Python 3.11, Pytest | 33 passed. Includes generated PDF, DOCX and text fixtures, previews, bad MIME, mismatched content, encrypted and empty scans, size limits, skill aliases, heading detection, weighted scoring, job gaps, CSRF, rate limiting, accounts, cross-user denial, deletion, draft isolation, provider faults, rewrite validation, Render readiness and OCR download integrity. |
 | Native Render preflight | Started Gunicorn via `python app.py` on the assigned port under Linux. Readiness reported the expected revision and the pinned OCR download passed checksum verification. The Linux and Windows frontend builds matched. |
 | Playwright, local Chrome | Five passed. The overview tour checked console and network errors, all twelve workspace pages at 390 × 844, desktop at 1440 × 960, graph inspection and layouts, theme and search. |
 | End-to-end workspace | Passed text upload, processing, saved snapshot, version comparison and restore, job save, simulation, roadmap progress, full five-answer interview, report download and missing-key fallback. |
@@ -22,7 +22,7 @@ The baseline was commit `806c531`. The new application replaces the upload and r
 
 ## Render smoke test
 
-The first release on Render served the expected Git revision and assets. The test verified secure session cookies, PostgreSQL-backed accounts, PDF and scan uploads, previews, DOCX export and reimport, version comparison, scenario changes, roadmap updates, interviews, fresh login, JSON export and account deletion. Shared GitHub API limits prevented a full public repository inspection. A partial review from public project files now covers this case when those files are available.
+The first release on Render served the expected Git revision and assets. The test verified secure session cookies, PostgreSQL-backed accounts, PDF and scan uploads, previews, DOCX export and reimport, version comparison, scenario changes, roadmap updates, interviews, fresh login, JSON export and account deletion. Shared GitHub API limits prevented a full public repository inspection. A follow-up deployed test confirmed the partial review identified Python and Flask from public project files. The public browser tour passed across all 12 pages. A signed-in session and saved synthetic resume survived the rollout between releases. Test accounts were removed. Groq streamed a response from the general-purpose model. A subsequent change protects numeric values during edits after one numeric example failed validation.
 
 ## Evidence and scope
 

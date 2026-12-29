@@ -341,14 +341,40 @@ def test_rewrite_rejects_invented_facts(monkeypatch):
     assert c.post("/api/ai/rewrite", json=payload).status_code == 403
     c.post("/api/profile", json={"external": True})
     for text, code in [
-        ("Created Python services for 50 teams", 200),
+        ("Created Python services for [[N0]] teams", 200),
         ("Led 500 teams", 503),
-        ("Created Redis for 50 teams", 503),
+        ("Created Redis for [[N0]] teams", 503),
     ]:
         monkeypatch.setattr(
             ai, "stream", lambda *_: iter([json.dumps(dict(revision=text))])
         )
         assert c.post("/api/ai/rewrite", json=payload).status_code == code
+
+
+def test_rewrite_restores_only_original_metrics(monkeypatch):
+    c = login()
+    c.post("/api/profile", json={"external": True})
+    payload = {"line": "Built 3 Python services for 1,200 uploads at 99.5% uptime."}
+    for answer in [
+        "Developed [[N0]] Python services for [[N1]] uploads at [[N2]] uptime.",
+        "Developed [[N0]] Python services with [[N1]] uploads.",
+        "Developed [[N1]] Python services for [[N0]] uploads at [[N2]] uptime.",
+        "Built [[N0]] Python services for [[N1]] uploads at [[N2]] uptime in 2 days.",
+    ]:
+
+        def generate(prompt):
+            assert "1,200" not in prompt and "99.5%" not in prompt
+            yield json.dumps({"revision": answer})
+
+        monkeypatch.setattr(ai, "stream", generate)
+        response = c.post("/api/ai/rewrite", json=payload)
+        if answer.startswith("Developed [[N0]] Python services for"):
+            assert (
+                response.json["revision"]
+                == "Developed 3 Python services for 1,200 uploads at 99.5% uptime."
+            )
+        else:
+            assert response.status_code == 503
 
 
 def test_rate_limit():

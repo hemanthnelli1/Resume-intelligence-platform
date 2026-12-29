@@ -7,7 +7,11 @@ venv/
 *.db*
 instance/
 node_modules/
-dist/
+# The existing native Render service deploys directly from the Python checkout.
+dist/*
+!dist/assets/
+!dist/index.html
+!dist/mark.svg
 .env.*
 !.env.example
 test-results/

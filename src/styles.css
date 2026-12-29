@@ -861,6 +861,11 @@ details > * + *,
   height: 15px;
 }
 .quality,
+.storage-notice {
+  margin-bottom: 18px;
+  color: var(--warn);
+  font-size: 13px;
+}
 .welcome {
   background:
     radial-gradient(ellipse at 18% 50%, #8174ff11, transparent 58%),

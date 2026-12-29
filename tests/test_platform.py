@@ -76,6 +76,34 @@ def test_aliases_and_boundaries():
     assert a.segment(BODY)[1]["section"] == "Skills"
 
 
+def test_render_readiness_and_temporary_storage(monkeypatch):
+    monkeypatch.setattr(app, "render_host", True)
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "1234567890abcd")
+    c = app.app.test_client()
+    assert c.get("/api/bootstrap").json["temporaryStorage"]
+    assert c.get("/ready").json["revision"] == "1234567890ab"
+    monkeypatch.setenv("SQLITE_PERSISTENT_DISK", "true")
+    assert not c.get("/api/bootstrap").json["temporaryStorage"]
+
+
+def test_ocr_rejects_incorrect_download(monkeypatch):
+    from urllib3.response import HTTPResponse
+
+    class Response:
+        status_code = 200
+        raw = HTTPResponse(body=io.BytesIO(b"wrong file"), preload_content=False)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setattr(documents.requests, "get", lambda *_a, **_kw: Response())
+    assert documents.ocr_data() is None
+
+
 def test_score_independent_of_job():
     d = a.diagnose(a.segment(BODY), BODY)
     assert d["dimensions"]["Evidence"]["score"] == 50

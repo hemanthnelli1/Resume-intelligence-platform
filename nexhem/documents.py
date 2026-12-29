@@ -1,13 +1,51 @@
 import io, os, re, zipfile
+from functools import lru_cache
+from hashlib import sha256
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from threading import Lock
 import pymupdf
+import requests
 from docx import Document
 from docx.shared import Pt, RGBColor
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 PDF_LOCK = Lock()
+
+# The legacy native Render build installs Python dependencies only. Fetch
+# the same pinned English language file as the Docker image on the first scan.
+OCR_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata"
+OCR_DIGEST = "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"
+
+
+@lru_cache(maxsize=1)
+def native_ocr():
+    try:
+        with requests.get(
+            OCR_URL, timeout=(4, 15), allow_redirects=False, stream=True
+        ) as response:
+            if response.status_code != 200:
+                return None
+            payload = response.raw.read(5 * 1024 * 1024, decode_content=True)
+        if sha256(payload).hexdigest() != OCR_DIGEST:
+            return None
+        folder = TemporaryDirectory(prefix="nexhem-ocr-")
+        (Path(folder.name) / "eng.traineddata").write_bytes(payload)
+        return folder
+    except (OSError, requests.RequestException):
+        return None
+
+
+def ocr_data():
+    if os.getenv("TESSDATA_PREFIX"):
+        return os.environ["TESSDATA_PREFIX"]
+    if os.getenv("RENDER") == "true":
+        folder = native_ocr()
+        if folder:
+            return folder.name
+        native_ocr.cache_clear()
+    return None
 
 
 def validate(file, buffer=None):
@@ -68,9 +106,11 @@ def extract(ext, raw, previews=None):
                 if longest > 4000 or longest < 1:
                     raise ValueError("Invalid or oversized PDF page.")
                 value = page.get_text(sort=True)
-                if not value.strip() and os.getenv("TESSDATA_PREFIX"):
+                if not value.strip() and (tessdata := ocr_data()):
                     value = page.get_text(
-                        textpage=page.get_textpage_ocr(full=True, dpi=144)
+                        textpage=page.get_textpage_ocr(
+                            full=True, dpi=144, tessdata=tessdata
+                        )
                     )
                 parts.append(value)
                 if previews is not None:

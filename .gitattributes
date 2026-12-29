@@ -1,0 +1,3 @@
+dist/** linguist-generated=true -text -whitespace
+public/mark.svg text eol=lf
+index.html text eol=lf

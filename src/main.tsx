@@ -56,6 +56,7 @@ const pageIndex = () =>
   );
 function App() {
   const [ready, setReady] = useState(false),
+    [temporaryStorage, setTemporaryStorage] = useState(false),
     [signed, setSigned] = useState(false),
     [s, setState] = useState<any>(null),
     [page, select] = useState(pageIndex),
@@ -164,6 +165,7 @@ function App() {
   useEffect(() => {
     run(async () => {
       const b = await api("bootstrap");
+      setTemporaryStorage(!!b.temporaryStorage);
       setSigned(b.signed);
       if (b.signed) await reload();
       setReady(true);
@@ -210,6 +212,7 @@ function App() {
     launch,
     auth,
     signed,
+    temporaryStorage,
     busy,
     ask,
     issues,
@@ -401,6 +404,14 @@ function App() {
               </button>
             </header>
             <main className="content" key={page}>
+              {temporaryStorage && (
+                <p className="storage-notice" role="status">
+                  Temporary storage · A server restart can erase this workspace.{" "}
+                  <button className="link" onClick={() => go(11)}>
+                    Export in Settings
+                  </button>
+                </p>
+              )}
               <div className="between heading">
                 <div>
                   <div className="eyebrow">
@@ -462,10 +473,18 @@ function App() {
               }}
             >
               {modal === "register" && (
-                <label>
-                  Display name
-                  <input name="name" required maxLength={80} />
-                </label>
+                <>
+                  {temporaryStorage && (
+                    <p className="storage-notice">
+                      Accounts and saved data on this server can be erased on
+                      restart. Export a copy before leaving.
+                    </p>
+                  )}
+                  <label>
+                    Display name
+                    <input name="name" required maxLength={80} />
+                  </label>
+                </>
               )}
               <label>
                 Email

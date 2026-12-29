@@ -2,6 +2,8 @@
 
 **Understand. Evolve. Outperform.** Built by [Nelli Hemanth](https://hemanthnelliportfolio.vercel.app/).
 
+[Open NEXHEM on Render](https://resume-intelligence-platform.onrender.com/) · [Check deployment readiness](https://resume-intelligence-platform.onrender.com/ready)
+
 NEXHEM connects resume lines to projects, skills and target roles. Compare a job against a saved snapshot, test a hypothetical change, then decide which evidence to improve or practice. Resume analysis runs without an external AI key. HEMIX AI adds optional explanations and rewriting.
 
 ![NEXHEM sample profile in dark mode](screenshots/nexhem-overview.png)

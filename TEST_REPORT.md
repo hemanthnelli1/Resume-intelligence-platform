@@ -1,13 +1,14 @@
 # Delivery and verification
 
-The baseline was commit `806c531`. Implementation is on `feature/nexhem-career-os`. The new application replaces the upload and result templates with a React client while retaining Flask, the original skill vocabulary, Gunicorn and a Render path. The default database is a separate SQLite file. Docker Compose uses PostgreSQL.
+The baseline was commit `806c531`. The new application replaces the upload and result templates with a React client while retaining Flask, the original skill vocabulary, Gunicorn and a Render path. Local development defaults to SQLite. Docker Compose and the Render deployment use PostgreSQL.
 
 ## Local results
 
 | Check | Observed result |
 | --- | --- |
 | TypeScript and Vite production build | Passed using Node 24. Frontend routes and the Markdown renderer load as separate chunks. |
-| Python 3.11, Pytest | 28 passed. Includes generated PDF, DOCX and text fixtures, previews, bad MIME, mismatched content, encrypted and empty scans, size limits, skill aliases, heading detection, weighted scoring, job gaps, CSRF, rate limiting, accounts, cross-user denial, deletion, draft isolation, provider faults and rewrite validation. |
+| Python 3.11, Pytest | 30 passed. Includes generated PDF, DOCX and text fixtures, previews, bad MIME, mismatched content, encrypted and empty scans, size limits, skill aliases, heading detection, weighted scoring, job gaps, CSRF, rate limiting, accounts, cross-user denial, deletion, draft isolation, provider faults, rewrite validation, Render readiness and OCR download integrity. |
+| Native Render preflight | Started Gunicorn via `python app.py` on the assigned port under Linux. Readiness reported the expected revision and the pinned OCR download passed checksum verification. The Linux and Windows frontend builds matched. |
 | Playwright, local Chrome | Five passed. The overview tour checked console and network errors, all twelve workspace pages at 390 × 844, desktop at 1440 × 960, graph inspection and layouts, theme and search. |
 | End-to-end workspace | Passed text upload, processing, saved snapshot, version comparison and restore, job save, simulation, roadmap progress, full five-answer interview, report download and missing-key fallback. |
 | Account and editor workflows | Passed registration, journal and application saved across sign-out and login, account deletion, invalid upload and retry, undo/redo, draft reload, template switching, severity filters, print layout and generated PDF buffer. |
@@ -27,4 +28,4 @@ Changed files include `app.py`, `skills.json`, `.gitignore`, `requirements.txt`,
 
 ## Release limits
 
-No production deploy, account-permission investigation on Render, live Groq call, real microphone or TTS session, exhaustive button or animation review, penetration test, formal accessibility audit, multi-user load test or benchmark was performed. The local checks do not certify a production release. Additional coverage and operational requirements are tracked in [REQUIREMENTS.md](REQUIREMENTS.md), [SECURITY.md](SECURITY.md) and [DEPLOYMENT.md](DEPLOYMENT.md).
+These local checks exclude live provider permissions, real microphone and TTS sessions, exhaustive button or animation review, penetration testing, formal accessibility audits and multi-user load testing. Run `python tests/smoke.py --render` after deployment for the public service check. Additional coverage and operational requirements are tracked in [REQUIREMENTS.md](REQUIREMENTS.md), [SECURITY.md](SECURITY.md) and [DEPLOYMENT.md](DEPLOYMENT.md).

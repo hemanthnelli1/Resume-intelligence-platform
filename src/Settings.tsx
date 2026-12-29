@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useOS, Panel, api, Remove, save } from "./core";
 export default function Settings() {
-  const { s, run, busy, reload, theme, toggle, notify } = useOS();
+  const { s, run, busy, reload, theme, toggle, notify, temporaryStorage } =
+    useOS();
   const [admin, set] = useState(""),
     [result, show] = useState("");
   const ai = s.ai;
@@ -47,9 +48,11 @@ export default function Settings() {
         </Panel>
         <Panel title="Your data">
           <p>
-            {s.email
-              ? "Account records remain until you delete them."
-              : "Guest records expire after 24 hours and are removed on sign out or the next cleanup."}{" "}
+            {temporaryStorage
+              ? "This server uses temporary storage. Export your data before leaving. A restart can erase all records, including accounts."
+              : s.email
+                ? "Account records remain until you delete them."
+                : "Guest records expire after 24 hours and are removed on sign out or the next cleanup."}{" "}
             Deleting documents leaves independent chat, job, practice and
             project records. Erase the workspace to remove all records.
           </p>

@@ -4,6 +4,7 @@ from threading import BoundedSemaphore
 from collections import defaultdict, deque, Counter
 from datetime import datetime, timedelta, timezone
 from threading import Lock
+from pathlib import Path
 from dotenv import load_dotenv
 from flask import (
     Flask,
@@ -22,6 +23,25 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 load_dotenv()
+if __name__ == "__main__" and os.getenv("RENDER") == "true":
+    # The existing Render service invokes python app.py. Start the WSGI
+    # master before initializing any database connections or worker pools.
+    import sys
+
+    os.execv(
+        sys.executable,
+        [
+            sys.executable,
+            "-m",
+            "gunicorn",
+            "--bind",
+            f"0.0.0.0:{int(os.getenv('PORT', '10000'))}",
+            "--config",
+            str(Path(__file__).with_name("gunicorn.conf.py")),
+            "app:app",
+        ],
+    )
+
 from nexhem import (
     db as db,
     analysis as a,
@@ -32,7 +52,8 @@ from nexhem import (
 )
 
 app = Flask(__name__, static_folder="dist/assets", static_url_path="/assets")
-prod = os.getenv("APP_ENV") == "production"
+render_host = os.getenv("RENDER") == "true"
+prod = os.getenv("APP_ENV") == "production" or render_host
 if prod and len(os.getenv("SECRET_KEY", "")) < 32:
     raise RuntimeError("Set a random SECRET_KEY of at least 32 characters")
 app.config.update(
@@ -46,6 +67,16 @@ app.config.update(
     SESSION_REFRESH_EACH_REQUEST=False,
 )
 engine = db.migrate()
+
+
+def temporary_storage():
+    return (
+        render_host
+        and engine.dialect.name == "sqlite"
+        and os.getenv("SQLITE_PERSISTENT_DISK") != "true"
+    )
+
+
 limits = defaultdict(deque)
 lock = Lock()
 metrics = Counter()
@@ -217,9 +248,14 @@ def health():
 
 @app.get("/ready")
 def ready():
+    base = Path(app.root_path) / "dist"
+    if not (base / "index.html").is_file() or not any(
+        (base / "assets").glob("index-*.js")
+    ):
+        return {"status": "frontend unavailable"}, 503
     with engine.connect() as c:
         c.execute(select(db.users.c.id).limit(1))
-    return {"status": "ready"}
+    return {"status": "ready", "revision": os.getenv("RENDER_GIT_COMMIT", "")[:12]}
 
 
 @app.get("/api/bootstrap")
@@ -237,6 +273,7 @@ def bootstrap():
     return {
         "csrf": session.setdefault("csrf", secrets.token_urlsafe(28)),
         "signed": bool(current),
+        "temporaryStorage": temporary_storage(),
     }
 
 

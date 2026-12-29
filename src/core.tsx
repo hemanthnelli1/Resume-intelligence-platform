@@ -16,7 +16,6 @@ import {
   AudioLines,
   Route,
   History,
-  ChartNoAxesCombined,
   Settings2,
   Wrench,
   X,
@@ -25,23 +24,28 @@ import {
   Check,
   ArrowRight,
 } from "lucide-react";
+import { FileSearch, CircleHelp } from "lucide-react";
 export const pages = [
   "Overview",
-  "Resume Laboratory",
-  "Career DNA",
-  "Job Intelligence",
-  "Career Multiverse",
+  "Resume Analyzer",
+  "Career Intelligence",
+  "Job Match",
+  "Role explorer",
   "Project Proof",
-  "Interview Arena",
-  "Skill Evolution",
-  "Resume Time Machine",
-  "Reports",
-  "Toolkit",
+  "Interview practice",
+  "Learning roadmap",
+  "Analysis History",
+  "Resume Studio",
+  "Career toolkit",
   "Settings",
+  "HEM AI",
+  "Help and Feedback",
 ];
+export const navigation = [0, 1, 3, 9, 2, 12, 8, 11, 13];
+export const careerPages = [2, 4, 7, 6, 5, 10];
 export const icons = [
   LayoutDashboard,
-  FilePenLine,
+  FileSearch,
   Network,
   BriefcaseBusiness,
   Orbit,
@@ -49,12 +53,30 @@ export const icons = [
   AudioLines,
   Route,
   History,
-  ChartNoAxesCombined,
+  FilePenLine,
   Wrench,
   Settings2,
+  AudioLines,
+  CircleHelp,
+];
+export const hints = [
+  "View your score and priorities",
+  "Upload a resume or paste text",
+  "Explore your skills and career options",
+  "Compare a role with resume evidence",
+  "Explore requirements",
+  "Inspect public work",
+  "Practice questions",
+  "Plan next steps",
+  "Compare, restore or delete versions",
+  "Edit and simulate improvements",
+  "Track opportunities",
+  "Manage privacy and preferences",
+  "Talk to your career assistant",
+  "Find answers or share feedback",
 ];
 export const sample = `Alex Morgan
-Software engineer · Sample profile
+Software engineer · alex@example.invalid
 
 SUMMARY
 Backend developer building data tools with Python and SQL.
@@ -98,6 +120,7 @@ export async function request(
         : form
           ? payload
           : JSON.stringify(payload),
+    signal: AbortSignal.timeout(100000),
     ...opts,
     headers: {
       "X-CSRF": csrf,
@@ -117,13 +140,81 @@ export async function api(path: string, payload?: any, opts?: RequestInit) {
   if (r.csrf) csrf = r.csrf;
   return r;
 }
+// Fetch does not expose upload byte counts. XHR supplies real upload progress
+// and responseText lets us consume the same incremental Flask SSE contract.
+export function uploadResume(
+  body: FormData,
+  signal: AbortSignal,
+  progress: (sent: number, total: number) => void,
+  onEvent: (e: any) => void,
+) {
+  return new Promise<number>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let offset = 0,
+      version = 0;
+    const cancel = () => xhr.abort();
+    xhr.open("POST", "/api/analyze");
+    xhr.timeout = 120000;
+    xhr.setRequestHeader("X-CSRF", csrf);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) progress(e.loaded, e.total);
+    };
+    const consume = () => {
+      if (xhr.status !== 200) return;
+      const text = xhr.responseText;
+      let end = text.indexOf("\n\n", offset);
+      while (end >= 0) {
+        try {
+          const event = JSON.parse(text.slice(offset + 6, end));
+          offset = end + 2;
+          if (event.error) {
+            reject(Error(event.error));
+            xhr.abort();
+            return;
+          }
+          if (event.version) version = event.version;
+          onEvent(event);
+        } catch {
+          reject(Error("Unexpected server response. Please retry."));
+          xhr.abort();
+          return;
+        }
+        end = text.indexOf("\n\n", offset);
+      }
+    };
+    xhr.onprogress = consume;
+    xhr.onload = () => {
+      consume();
+      if (version) return resolve(version);
+      let message = "Analysis did not finish. Retry or check your connection.";
+      try {
+        message = JSON.parse(xhr.responseText).error || message;
+      } catch {}
+      reject(Error(message));
+    };
+    xhr.onerror = () =>
+      reject(Error("Connection lost. Check your network and retry."));
+    xhr.ontimeout = () =>
+      reject(Error("Analysis timed out. Retry with a smaller document."));
+    xhr.onabort = () => reject(new DOMException("Stopped", "AbortError"));
+    xhr.onloadend = () => signal.removeEventListener("abort", cancel);
+    signal.addEventListener("abort", cancel, { once: true });
+    xhr.send(body);
+  });
+}
 export async function stream(
   path: string,
   body: any,
   onEvent: (e: any) => void,
   signal?: AbortSignal,
 ) {
-  const reader = (await request(path, body, { signal }))
+  const reader = (
+    await request(path, body, {
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(120000)])
+        : AbortSignal.timeout(120000),
+    })
+  )
     .body!.pipeThrough(new TextDecoderStream())
     .getReader();
   let buffer = "",
@@ -166,21 +257,9 @@ export const percent = (v?: number | null) => (v == null ? "—" : v + "%");
 export function Logo() {
   return (
     <span className="logo">
-      <svg
-        width="36"
-        height="36"
-        viewBox="0 0 48 48"
-        fill="none"
-        aria-hidden="true"
-      >
-        <path
-          d="M7 39V9L39 39V9M7 24H39"
-          stroke="currentColor"
-          strokeWidth="5"
-          strokeLinejoin="round"
-        />
-        <circle cx="7" cy="39" r="4.8" />
-        <circle cx="39" cy="9" r="4.8" />
+      <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
+        <path fill="currentColor" d="M3 35V5h7l20 21V5h7v30h-7L10 14v21z" />
+        <path fill="var(--cyan)" d="M14 5h10v10zM16 25l10 10H16z" />
       </svg>
       <b>NEXHEM</b>
     </span>
@@ -481,4 +560,42 @@ export function useVisibleCanvas(
     };
   }, [draw]);
   return ref;
+}
+
+export function Tabs({ items, value, onChange, label = "Sections" }) {
+  return (
+    <div className="switches" role="group" aria-label={label}>
+      {items.map((item, i) => (
+        <button
+          type="button"
+          key={item}
+          aria-pressed={value === i}
+          onClick={() => onChange(i)}
+        >
+          {item}
+        </button>
+      ))}
+    </div>
+  );
+}
+export function Signature() {
+  return (
+    <footer className="signature">
+      <div>
+        <span>Designed &amp; built by</span>
+        <strong>HEMANTH NELLI.</strong>
+      </div>
+      <nav aria-label="Creator links">
+        {[
+          ["GitHub", "https://github.com/hemanthnelli1"],
+          ["LinkedIn", "https://linkedin.com/in/hemanthnelli"],
+          ["Portfolio", "https://hemanthnelliportfolio.vercel.app/"],
+        ].map(([title, url]) => (
+          <a href={url} target="_blank" key={url} rel="noreferrer">
+            {title} ↗
+          </a>
+        ))}
+      </nav>
+    </footer>
+  );
 }

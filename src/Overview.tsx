@@ -1,437 +1,217 @@
-import { useState } from "react";
-import {
-  ArrowUpRight,
-  FileText,
-  Target,
-  Mic,
-  Layers,
-  Download,
-  Printer,
-  Activity,
-  ScanLine,
-} from "lucide-react";
-import { useOS, Bar, Panel, Go, Tags, date, percent, Ring, save } from "./core";
-function Radar({ data }) {
-  const [hover, set] = useState(0);
-  const point = (i, n) => [
-    150 + Math.sin((i * Math.PI) / 3) * n,
-    108 - Math.cos((i * Math.PI) / 3) * n,
-  ];
-  const labels = [
-    "Structure",
-    "Parsing",
-    "Evidence",
-    "Clarity",
-    "Job fit",
-    "Practice",
-  ];
-  return (
-    <div className="radar">
-      <svg viewBox="0 0 300 222" role="img" aria-label="Profile dimensions">
-        {[0.2, 0.4, 0.6, 0.8].map((r) => (
-          <polygon
-            key={r}
-            points={data.map((_, i) => point(i, r * 100).join(",")).join(" ")}
-          />
-        ))}
-        {data.map((x, i) => (
-          <line
-            key={i}
-            x1="150"
-            y1="108"
-            x2={point(i, 80)[0]}
-            y2={point(i, 80)[1]}
-          />
-        ))}
-        <polygon
-          className="area"
-          points={data
-            .map((x, i) => point(i, 0.8 * (x || 0)).join(","))
-            .join(" ")}
-        />
-        {data.map((x, i) => (
-          <g
-            key={i}
-            onMouseEnter={() => set(i)}
-            onClick={() => set(i)}
-            tabIndex={0}
-            onFocus={() => set(i)}
-          >
-            <circle
-              r={i === hover ? 5 : 3}
-              cx={point(i, 0.8 * (x || 0))[0]}
-              cy={point(i, 0.8 * (x || 0))[1]}
-            />
-            <text
-              x={point(i, 105)[0]}
-              y={point(i, 98)[1] + 4}
-              textAnchor="middle"
-            >
-              {labels[i]}
-            </text>
-          </g>
-        ))}
-      </svg>
-      <code>
-        {labels[hover]} · {percent(data[hover])}
-      </code>
-    </div>
-  );
-}
-export function Breakdown() {
-  const { v } = useOS();
-  return (
-    <>
-      {Object.entries<any>(v.data.dimensions).map(([name, x]) => (
-        <Bar
-          key={name}
-          label={name + " · weight " + x.weight}
-          n={x.score}
-          info={x.evidence}
-        />
-      ))}
-      <small>
-        Estimated ATS compatibility uses weighted text checks. Missing evidence
-        earns no points. Employers use different rules. This cannot predict
-        hiring.
-      </small>
-    </>
-  );
-}
-export function Trend() {
-  const { s, v, reload, run } = useOS();
-  const versions = [...s.versions].reverse();
-  return (
-    <>
-      <svg className="trend" viewBox="0 0 300 75">
-        <polyline
-          points={versions
-            .map((x, i) =>
-              [
-                10 + (280 * i) / Math.max(1, versions.length - 1),
-                68 - x.score * 0.6,
-              ].join(","),
-            )
-            .join(" ")}
-        />
-        {versions.map((x, i) => (
-          <circle
-            key={i}
-            cx={10 + (280 * i) / Math.max(1, versions.length - 1)}
-            cy={68 - x.score * 0.6}
-            r={x.id === v.id ? 5 : 3}
-            onClick={() => run(() => reload(x.id))}
-          >
-            <title>
-              {x.name} · {x.score}
-            </title>
-          </circle>
-        ))}
-      </svg>
-      {s.versions.slice(0, 3).map((x) => (
-        <button
-          className="list"
-          onClick={() => run(() => reload(x.id))}
-          key={x.id}
-        >
-          {x.name}
-          <code>{x.score}/100</code>
-        </button>
-      ))}
-    </>
-  );
-}
+import { useOS, Go, Panel, Ring, percent, save, Tabs, Empty } from "./core";
+import { Issue, Alignment, Skills, Breakdown } from "./Results";
+import { Xray } from "./Lab";
+import { NumberTicker } from "./vendor/NumberTicker";
+import { ArrowRight, Check, Download, SlidersHorizontal } from "lucide-react";
 export default function Overview() {
-  const { s, v, job, page, issues, ask, go, startUpload } = useOS();
+  const {
+    v,
+    job,
+    issues,
+    reportTab,
+    setReportTab,
+    editLine,
+    go,
+    inspect,
+    focusLine,
+    startUpload,
+  } = useOS();
   if (!v)
     return (
-      <>
-        <Panel cls="welcome">
-          <div className="eyebrow">Understand. Evolve. Outperform.</div>
-          <h2>Build your career profile</h2>
-          <p>
-            Start with your resume. See where your skills show up in projects
-            and which requirements need evidence.
-          </p>
-          <button className="solid" onClick={startUpload}>
-            Add a resume <ArrowUpRight />
-          </button>
-        </Panel>
-        <div className="grid">
-          {[
-            [3, "Save a target role"],
-            [6, "Start interview practice"],
-            [10, "Draft an introduction"],
-            [11, "Set your career goal"],
-          ].map(([p, t]) => (
-            <Panel key={p} title={t}>
-              <Go p={+p} />
-            </Panel>
-          ))}
-        </div>
-      </>
+      <Empty text="Build your career profile">
+        <p>Start with one resume. Add a target job whenever you’re ready.</p>
+        <button className="solid" onClick={startUpload}>
+          Analyze my resume <ArrowRight />
+        </button>
+      </Empty>
     );
-  const m = job?.match,
-    d = v.data.dimensions,
-    last = s.interviews[0],
-    map = s.roadmaps[0],
-    skills = v.skills.map((x) => x.name);
-  const events = [
-    ...s.versions,
-    ...s.jobs,
-    ...s.interviews,
-    ...s.proofs,
-    ...s.journal,
-    ...s.roadmaps,
-  ].sort((x, y) => y.created.localeCompare(x.created));
-  const counts = v.skills.reduce(
-    (o, x) => ({ ...o, [x.category]: (o[x.category] || 0) + 1 }),
-    {},
-  );
-  const report = page === 9;
+  const d = v.data,
+    match = job?.match,
+    tabs = [
+      "Overview",
+      "Missing & Improvements",
+      "Skills",
+      "Resume Review",
+      ...(match ? ["Job Match"] : []),
+    ];
+  const active = reportTab < tabs.length ? reportTab : 0;
+  const strengths = [
+    ...d.issues.filter((i) => i.severity === "Strength").map((i) => i.text),
+    ...Object.values<any>(d.dimensions)
+      .filter((k) => k.score >= 80)
+      .map((x) => x.evidence),
+  ];
+  const missing = issues.filter((x) => x.line < 0);
+  const groupOf = (x) =>
+    x.line < 0 && x.title.startsWith("Missing ")
+      ? "Missing sections or contact"
+      : x.title.includes("Parsing") || x.title.includes("bullet styles")
+        ? "Formatting"
+        : x.title.includes("measurable") || x.title.includes("outcome")
+          ? "Measurable outcomes"
+          : x.title === "Weak verb"
+            ? "Weak bullet points"
+            : x.section === "Projects" && x.title.includes("description")
+              ? "Project descriptions"
+              : x.category === "Clarity"
+                ? "Grammar and readability"
+                : "Information to strengthen";
+  const groups = Array.from(new Set<string>(issues.map(groupOf)));
+  const quality =
+    v.score >= 85
+      ? "Strong foundation"
+      : v.score >= 65
+        ? "A focused revision will help"
+        : "Start with the essentials";
   return (
-    <div className={report ? "report printable" : ""}>
-      <div className="between subtitle">
+    <>
+      <div className="between fileInfo">
         <span>
-          <FileText /> {v.name} · {date(v.created)}
+          {v.name} · {d.rubric || "Legacy rubric"} ·{" "}
+          {d.stage || "Unspecified stage"}
+          {d.inferred ? " (inferred)" : ""}
         </span>
-        <div className="row">
-          {report ? (
-            <>
-              <button
-                onClick={() =>
-                  save(
-                    "NEXHEM-report.json",
-                    JSON.stringify(
-                      { version: v, job, practice: last, roadmap: map },
-                      null,
-                      2,
-                    ),
-                  )
-                }
-              >
-                <Download />
-                Export report
-              </button>
-              <button onClick={() => window.print()}>
-                <Printer />
-                Print / PDF
-              </button>
-            </>
-          ) : (
-            <Go p={9}>View report</Go>
-          )}
-        </div>
-      </div>
-      <div className="stats">
-        {[
-          [ScanLine, "ATS estimate", v.score, 1, "/100"],
-          [Target, "Job relevance", m?.compatibility, 3, "%"],
-          [Layers, "Skill coverage", m?.coverage, 3, "%"],
-          [Mic, "Interview rubric", last?.score, 6, "%"],
-        ].map(([Icon, label, n, p, u]: any, i) => (
-          <button className="metric" onClick={() => go(p)} key={label}>
-            <span>
-              <Icon />
-              {label}
-            </span>
-            <strong>
-              {n ?? "—"}
-              {n != null && <small>{u}</small>}
-            </strong>
-            <small>
-              {
-                [
-                  issues.length + " review items",
-                  job?.name || "Add a job",
-                  m ? m.matched.length + " skills matched" : "Select a target",
-                  last?.name || "Start practice",
-                ][i]
-              }
-              <ArrowUpRight />
-            </small>
-          </button>
-        ))}
-      </div>
-      <div className="bento">
-        <Panel
-          title="Resume readiness"
-          action={<Go p={1}>X-Ray</Go>}
-          cls="quality"
+        <button
+          className="link"
+          onClick={() =>
+            save(
+              "nexhem-report.json",
+              JSON.stringify(
+                { name: v.name, score: v.score, analysis: d, job: match },
+                null,
+                2,
+              ),
+            )
+          }
         >
-          <div className="qualitybody">
-            <div>
-              <Ring n={v.score} size={152} label="OUT OF 100" />
-              <small>Local estimate</small>
+          <Download />
+          Export report
+        </button>
+      </div>
+      <Tabs
+        items={tabs}
+        value={active}
+        onChange={(i) => (i === 3 ? inspect() : setReportTab(i))}
+        label="Analysis details"
+      />
+      {active === 0 ? (
+        <div className="report printable">
+          <div className="scoreLine">
+            <div className="scoreDial">
+              <Ring n={v.score} size={168} />
+              <div>
+                {matchMedia("(prefers-reduced-motion: reduce)").matches ? (
+                  v.score
+                ) : (
+                  <NumberTicker value={v.score} />
+                )}
+                <small>/ 100</small>
+              </div>
             </div>
             <div>
-              {Object.entries<any>(d).map(([k, x], i) => (
-                <Bar
-                  key={k}
-                  label={k}
-                  n={x.score}
-                  tone={i % 2 ? "green" : ""}
-                />
-              ))}
-            </div>
-          </div>
-          <small>
-            {d.Evidence.evidence}. Open the report for weights and limitations.
-          </small>
-        </Panel>
-        <Panel title="Profile balance" action={<Activity />}>
-          <Radar
-            data={[
-              d.Structure.score,
-              d.Parsing.score,
-              d.Evidence.score,
-              d.Clarity.score,
-              m?.compatibility,
-              last?.score,
-            ]}
-          />
-        </Panel>
-        <Panel
-          title="Recommended actions"
-          action={<Go p={1}>All {issues.length}</Go>}
-        >
-          {issues.slice(0, 2).map((x, i) => (
-            <button
-              key={i}
-              className="list"
-              onClick={() => {
-                sessionStorage.find = x.text;
-                go(1);
-              }}
-            >
-              <span>
-                <b>{x.title}</b>
-                <small>{x.fix}</small>
-              </span>
-              <ArrowUpRight />
-            </button>
-          ))}
-          <button className="list" onClick={() => go(job ? 7 : 3)}>
-            <span>
-              <b>{job ? "Build a learning plan" : "Add a job description"}</b>
+              <div className="kicker">Estimated ATS compatibility score</div>
+              <h2>{quality}</h2>
+              <p>
+                {issues.length
+                  ? issues[0].fix
+                  : "No issues detected by this rubric. Confirm that every claim is accurate."}
+              </p>
               <small>
-                {job
-                  ? m?.missing.slice(0, 4).join(", ") || "Check the next role"
-                  : "Measure role-specific gaps"}
+                Rule-based estimate. Employers use different screening systems.
               </small>
-            </span>
-            <ArrowUpRight />
-          </button>
-          <button
-            className="link"
-            onClick={() => ask("Explain the strongest evidence in my resume.")}
-          >
-            Ask HEMIX about my strengths <ArrowUpRight />
-          </button>
-        </Panel>
-        <Panel title="Career direction" action={<Go p={4}>Simulate</Go>}>
-          <h2>{job?.name || s.profile.goal || "Choose a goal"}</h2>
-          {m ? (
-            <>
-              <Bar
-                label="Required and preferred skills"
-                n={m.coverage}
-                tone="green"
-              />
-              <p>Skills to investigate</p>
-              <Tags items={m.missing} tone="warn" />
-            </>
-          ) : (
-            <Go p={3} />
-          )}
-          <Bar
-            label={map ? "Learning · " + map.name : "No learning plan"}
-            n={
-              map
-                ? Math.round(
-                    (100 * map.steps.filter((x) => x.done).length) /
-                      map.steps.length,
-                  )
-                : null
-            }
-          />
-        </Panel>
-        <Panel title="Skill distribution" action={<Go p={2}>Explore DNA</Go>}>
-          <div className="tags">
-            {Object.entries(counts).map(([k, n]) => (
-              <span key={k}>
-                {k} · {String(n)}
-              </span>
-            ))}
+            </div>
+            {match && (
+              <button className="jobSlice" onClick={() => setReportTab(4)}>
+                <small>Job match</small>
+                <strong>{percent(match.compatibility)}</strong>
+                <span>{job.name} ↗</span>
+              </button>
+            )}
           </div>
-          <Tags items={skills} tone="green" />
+          <div className="columns">
+            <section>
+              <div className="between">
+                <h2>Priority improvements</h2>
+                <button className="link" onClick={() => setReportTab(1)}>
+                  All {issues.length} <ArrowRight />
+                </button>
+              </div>
+              {issues.slice(0, 3).map((x, i) => (
+                <Issue x={x} key={i} />
+              ))}
+              {!issues.length && <p>No flags on this version.</p>}
+              <button className="link simulationLink" onClick={() => go(9)}>
+                <SlidersHorizontal />
+                Simulate edits in Resume Studio
+              </button>
+            </section>
+            <section>
+              <h2>Score breakdown</h2>
+              <Breakdown />
+            </section>
+          </div>
+          <div className="columns secondary">
+            <section>
+              <h2>Major strengths</h2>
+              {strengths.length ? (
+                strengths.slice(0, 4).map((x, i) => (
+                  <p key={i}>
+                    <Check /> {x}
+                  </p>
+                ))
+              ) : (
+                <p>More evidence is needed to identify strengths.</p>
+              )}
+            </section>
+            <section>
+              <h2>Missing information</h2>
+              {missing.length ? (
+                missing.map((x, i) => (
+                  <p key={i}>
+                    {x.title} · {x.fix}
+                  </p>
+                ))
+              ) : (
+                <p>
+                  Core sections were detected. Review the details for accuracy.
+                </p>
+              )}
+            </section>
+          </div>
+        </div>
+      ) : active === 1 ? (
+        <section className="reviewGroups">
+          <h2>Missing &amp; Improvements</h2>
           <p>
-            {v.projects.length} project lines · {s.proofs.length} repository
-            checks
+            Scores reflect extracted text. A missing term may be an extraction
+            gap. Only add details you can support.
           </p>
-          <Go p={5}>Review project evidence</Go>
-        </Panel>
-        <Panel title="Score history" action={<Go p={8}>Versions</Go>}>
-          <Trend />
-        </Panel>
-      </div>
-      {report && (
-        <div className="grid">
-          <Panel title="Scoring method">
-            <Breakdown />
-          </Panel>
-          <Panel title="Candidate evidence">
-            <Tags items={v.data.sections} />
-            <p>
-              Reported experience ·{" "}
-              {v.data.years.join(", ") || "No explicit years found"}
-            </p>
-            {v.projects.map((x) => (
-              <p key={x.id}>{x.body}</p>
-            ))}
-            <h3>Job requirements to review</h3>
-            <Tags items={m?.missing || []} />
-          </Panel>
-          <Panel title="Review notes">
-            {issues.map((x, i) => (
-              <p key={i}>
-                <b>{x.title}</b> · {x.text} {x.fix}
-              </p>
-            ))}
-          </Panel>
-          <Panel title="Interview feedback">
-            {last?.answers.map((x) => (
-              <p key={x.id}>
-                {x.question} ·{" "}
-                {x.data.topics.join(", ") || "All rubric signals present"}
-              </p>
-            )) || <p>No completed interview.</p>}
-          </Panel>
-        </div>
+          {groups.map((k) => (
+            <section key={k}>
+              <h3>{k}</h3>
+              {issues
+                .filter((x) => groupOf(x) === k)
+                .map((x, i) => (
+                  <Issue key={i} x={x} />
+                ))}
+            </section>
+          ))}
+          {!groups.length && <p>No concerns detected.</p>}
+          {match && (
+            <section>
+              <h3>Job-specific keywords</h3>
+              <p>{match.missing.join(", ") || "No recognized skill gaps."}</p>
+              <button onClick={() => setReportTab(4)}>View job evidence</button>
+            </section>
+          )}
+        </section>
+      ) : active === 2 ? (
+        <Skills />
+      ) : active === 3 ? (
+        <Xray key={focusLine} edit={editLine} />
+      ) : (
+        <Alignment />
       )}
-      <Panel title="Recent activity" action={<Go p={10}>Journal</Go>}>
-        <div className="heat">
-          {Array.from({ length: 42 }, (_, i) => {
-            const day = new Date(Date.now() - (41 - i) * 86400000)
-              .toISOString()
-              .slice(0, 10);
-            const n = events.filter((x) => x.created.startsWith(day)).length;
-            return (
-              <i
-                key={i}
-                title={day + " · " + n + " records"}
-                style={{ opacity: n ? Math.min(0.4 + n * 0.2, 1) : 0.1 }}
-              />
-            );
-          })}
-        </div>
-        {events.slice(0, 4).map((x, i) => (
-          <div key={i} className="between">
-            <span>{x.name}</span>
-            <small>{date(x.created)}</small>
-          </div>
-        ))}
-      </Panel>
-    </div>
+    </>
   );
 }

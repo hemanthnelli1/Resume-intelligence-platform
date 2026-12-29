@@ -1,320 +1,289 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useEffect } from "react";
 import {
   ArrowUpRight,
   ArrowRight,
-  GitFork,
-  ShieldCheck,
-  BrainCircuit,
-  FileScan,
-  Orbit,
-  Code2,
-  GraduationCap,
-  Folder,
-  BriefcaseBusiness,
-  Moon,
+  AudioLines,
   Sun,
-  Play,
-  Activity,
+  Moon,
+  ChevronRight,
+  Check,
+  ArrowUpFromLine,
+  ScanLine,
+  FilePenLine,
+  LockKeyhole,
+  FileText,
+  Scan,
+  Sparkles,
 } from "lucide-react";
-import { Logo, useVisibleCanvas, useOS } from "./core";
+import { useOS, Logo, Signature, api, sample, sampleJob, Ring } from "./core";
+import Magnet from "./vendor/Magnet";
 
-const points = [
-  ["Skills", "Python · Flask · SQL", Code2, 51, 12],
-  ["Projects", "Atlas · Pulse", Folder, 82, 39],
-  ["Education", "BSc Computer Science", GraduationCap, 72, 79],
-  ["Experience", "Software Engineer", BriefcaseBusiness, 22, 72],
-  ["Target role", "Backend Engineer", Orbit, 16, 31],
-] as const;
-export function Core({ state = "idle", hero = false }) {
-  const scale = useRef({ x: 0, y: 0 });
-  const draw = useCallback(
-    (c: CanvasRenderingContext2D, t: number, w: number, h: number) => {
-      const { sin, cos, PI } = Math,
-        r = Math.min(w, h) * (hero ? 0.31 : 0.34);
-      c.translate(w / 2, h / 2);
-      const mag = ["listening", "responding", "processing"].includes(state)
-        ? 1.6
-        : 1;
-      const color =
-        state === "error"
-          ? "248,113,113"
-          : state === "offline"
-            ? "136,148,177"
-            : hero
-              ? "156,133,255"
-              : "66,232,208";
-      const glow = c.createRadialGradient(0, 0, 0, 0, 0, r * 1.6);
-      glow.addColorStop(0, `rgba(${color},.17)`);
-      glow.addColorStop(0.55, `rgba(${color},.085)`);
-      glow.addColorStop(1, "transparent");
-      c.fillStyle = glow;
-      c.fillRect(-2 * r, -2 * r, 4 * r, 4 * r);
-      if (hero) {
-        for (let i = 0; i < 240; i++) {
-          c.fillStyle = `rgba(155,165,255,${0.27 + 0.21 * sin(i + t)})`;
-          c.fillRect(sin(i * 717) * w * 0.49, cos(i * 583) * h * 0.5, 1.4, 1.4);
-        }
-      }
-      c.rotate(-0.34 + scale.current.x * 0.15);
-      for (let i = 0; i < (hero ? 44 : 23); i++) {
-        const v = (i / (hero ? 44 : 23)) * 2 * PI,
-          count = hero ? 170 : 74;
-        c.beginPath();
-        for (let j = 0; j <= count; j++) {
-          const u = (j / count) * PI * 2;
-          const rad =
-            r *
-            (0.81 +
-              0.105 * cos(3 * u + v + t * 0.45 * mag) +
-              0.068 * sin(5 * u + 2 * v + t * 0.32 * mag));
-          const x = rad * cos(u),
-            z = rad * sin(u),
-            p = v + t * 0.09 * mag + scale.current.y * 0.4;
-          const y = z * cos(p) + 0.13 * r * sin(2 * u + v + t * 0.48);
-          const a = x * cos(t * 0.07 * mag) + z * sin(p) * sin(t * 0.07 * mag);
-          c.lineTo(a, y);
-          if (j % 3 === 0) {
-            c.fillStyle =
-              i % 5
-                ? `rgba(${color},${0.48 + 0.35 * sin(u + v)})`
-                : "rgba(90,245,225,.7)";
-            const d = (hero ? 1.5 : 1) * (1 + 0.6 * cos(u * 2 + v + t * mag));
-            c.fillRect(a, y, d, d);
-          }
-        }
-        c.strokeStyle = i % 5 ? `rgba(${color},.19)` : "rgba(90,245,225,.26)";
-        c.lineWidth = 0.75;
-        c.stroke();
-      }
-      for (let i = 0; i < 4; i++) {
-        c.rotate(0.8);
-        c.strokeStyle = `rgba(${color},.32)`;
-        c.beginPath();
-        c.ellipse(
-          0,
-          0,
-          r * 1.36,
-          r * (0.68 + sin(t * 0.2 + i) * 0.16),
-          0,
-          0,
-          Math.PI * 2,
-        );
-        c.stroke();
-        const u = t * 0.24 + i;
-        c.beginPath();
-        c.arc(
-          cos(u) * r * 1.36,
-          sin(u) * r * (0.68 + sin(t * 0.2 + i) * 0.16),
-          hero ? 3 : 1.8,
-          0,
-          PI * 2,
-        );
-        c.fillStyle = i % 2 ? "#51e9d6" : "#b7aaff";
-        c.fill();
-      }
-    },
-    [state, hero],
-  );
-  const ref = useVisibleCanvas(draw);
+function Demonstration() {
+  const [data, set] = useState<any>(),
+    [tab, choose] = useState(0),
+    [error, fail] = useState(false);
+  function load() {
+    fail(false);
+    api("example", { body: sample, job: sampleJob })
+      .then(set)
+      .catch(() => fail(true));
+  }
+  useEffect(load, []);
+  const result = data?.result,
+    issue = result?.issues.find((x) => x.title === "Weak verb"),
+    m = data?.match;
   return (
-    <canvas
-      aria-hidden="true"
-      ref={ref}
-      onPointerMove={(e) => {
-        scale.current = {
-          x: e.nativeEvent.offsetX / e.currentTarget.clientWidth - 0.5,
-          y: e.nativeEvent.offsetY / e.currentTarget.clientHeight - 0.5,
-        };
-      }}
-    />
+    <div className="demonstration" id="example">
+      <svg className="field" viewBox="0 0 700 600" aria-hidden="true">
+        <defs>
+          <linearGradient id="tide">
+            <stop stopColor="var(--cyan)" stopOpacity="0" />
+            <stop offset=".35" stopColor="var(--aqua)" />
+            <stop offset="1" stopColor="var(--cyan)" stopOpacity=".14" />
+          </linearGradient>
+        </defs>
+        {Array.from({ length: 42 }, (_, i) => (
+          <path
+            key={i}
+            stroke="url(#tide)"
+            fill="none"
+            strokeWidth=".8"
+            d={`M-100 ${320 + i * 5} Q130 ${60 + i * 12} 310 ${288 + i * 4} T820 ${-120 + i * 14}`}
+          />
+        ))}
+      </svg>
+      <article className="folio">
+        <div className="filebar">
+          <FileText /> Alex Morgan <span>Sample</span>
+        </div>
+        <div className="folioText">
+          <strong>Alex Morgan</strong>
+          <p>Software engineer</p>
+          <b>Experience</b>
+          <div className={tab === 0 ? "lit" : ""}>
+            Built a Flask API serving 300 requests per minute.
+          </div>
+          <div className={tab === 2 ? "lit warn" : ""}>
+            Helped with various deployment tasks.
+          </div>
+          <b>Technical skills</b>
+          <div className={tab === 1 ? "lit" : ""}>
+            Python, JavaScript, SQL, PostgreSQL, Flask, Git, Docker, React,
+            Linux
+          </div>
+          <b>Projects</b>
+          <div className={tab === 3 ? "lit" : ""}>
+            Atlas — Built a Python data pipeline for 12 teams using Docker.
+          </div>
+        </div>
+        <div className="scanner" />
+      </article>
+      <div className="lens">
+        <div className="between">
+          <span>
+            <Scan />
+            Live sample
+          </span>
+          <i />
+        </div>
+        {data ? (
+          <div key={tab} className="sampleResult">
+            {tab === 0 ? (
+              <>
+                <Ring n={result.score} size={132} label="/ 100" />
+                <strong>Estimated ATS score</strong>
+                <small>
+                  {data.skills.length} skills found ·{" "}
+                  {
+                    result.issues.filter((x) => x.severity !== "Strength")
+                      .length
+                  }{" "}
+                  checks to review
+                </small>
+              </>
+            ) : tab === 1 ? (
+              <>
+                <h3>{data.skills.length} skills detected</h3>
+                <p>{data.skills.join(" · ")}</p>
+                <small>Explicit resume mentions</small>
+              </>
+            ) : tab === 2 ? (
+              <>
+                <h3>{issue?.title || "Review wording"}</h3>
+                <p>{issue?.why}</p>
+                <small>{issue?.fix}</small>
+              </>
+            ) : (
+              <>
+                <Ring n={m.compatibility} size={122} label="%" />
+                <strong>Job compatibility</strong>
+                <small>Not found · {m.missing.join(", ")}</small>
+              </>
+            )}
+          </div>
+        ) : error ? (
+          <button onClick={load}>Retry sample</button>
+        ) : (
+          <p className="skeleton">Reading sample…</p>
+        )}
+        <button className="stepper" onClick={() => choose((tab + 1) % 4)}>
+          Next insight <ArrowRight />
+        </button>
+      </div>
+      <div className="demoNav">
+        {["Score", "Skills", "Improve", "Job match"].map((x, i) => (
+          <button aria-pressed={tab === i} key={x} onClick={() => choose(i)}>
+            {x}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 export default function Landing() {
-  const { launch, signed, theme, toggle, auth, busy } = useOS();
-  const [active, choose] = useState(0),
-    [after, swap] = useState(true);
+  const { theme, toggle, auth, launch, signed, busy, go } = useOS();
   return (
-    <div className="landing">
-      <header className="bound">
+    <div className="front">
+      <header className="frontNav">
         <Logo />
         <nav>
-          <a href="#dna">Career DNA</a>
-          <a href="#inside">Workspace</a>
+          <a href="#process">How it works</a>
+          <a href="#example">Sample analysis</a>
           <a href="#privacy">Privacy</a>
         </nav>
         <div className="row">
           <button className="icon" aria-label="Toggle theme" onClick={toggle}>
             {theme === "dark" ? <Sun /> : <Moon />}
           </button>
-          {!signed && (
-            <button className="ghost" onClick={() => auth("login")}>
-              Sign in
+          {signed ? (
+            <button onClick={() => go(0)}>
+              My workspace <ArrowUpRight />
+            </button>
+          ) : (
+            <button className="outline" onClick={() => auth("login")}>
+              Sign in <ArrowUpRight />
             </button>
           )}
-          <button className="solid" onClick={() => launch(false)}>
-            Open workspace <ArrowUpRight />
-          </button>
         </div>
       </header>
-      <main className="bound">
-        <div className="hero" id="dna">
-          <div className="pitch">
-            <div className="eyebrow">
-              <i /> Career intelligence OS
+      <main>
+        <section className="intro">
+          <div className="copy">
+            <div className="kicker">
+              <span />
+              Resume intelligence
             </div>
             <h1>
-              Your career has a<br /> hidden architecture.
+              Your resume
               <br />
-              <em>Discover it.</em>
+              deserves more
+              <br />
+              than <em>a score.</em>
             </h1>
             <p>
-              See how your skills, projects and experience fit together. Compare
-              roles, refine your resume and practice your next interview with
-              HEMIX AI.
+              Understand your resume, discover what’s missing, and build a
+              stronger career with evidence-based feedback.
             </p>
-            <div className="row">
+            <div className="row actions">
+              <Magnet padding={16} maxOffset={4} magnetStrength={12}>
+                <button
+                  disabled={busy}
+                  className="solid"
+                  onClick={() => launch(false, 1)}
+                >
+                  Analyze my resume <ArrowRight />
+                </button>
+              </Magnet>
               <button
                 disabled={busy}
-                className="solid large"
-                onClick={() => launch(false)}
+                className="quiet"
+                onClick={() => launch(false, 12)}
               >
-                {signed ? "Return to workspace" : "Launch workspace"}{" "}
-                <ArrowRight />
+                <AudioLines />
+                Explore HEM AI
               </button>
-              {!signed && (
-                <button
-                  className="large"
-                  disabled={busy}
-                  onClick={() => launch(true)}
-                >
-                  <Play /> Explore demo
-                </button>
-              )}
             </div>
             <small>
-              <ShieldCheck />{" "}
-              {signed
-                ? "Your workspace is ready."
-                : "Start as a guest. External AI is off by default."}
+              <LockKeyhole />
+              No sign-up required. External AI is off by default.
             </small>
           </div>
-          <div className="universe">
-            <Core hero />
-            {points.map(([name, _, Icon, x, y], i) => (
-              <button
-                key={name}
-                aria-pressed={i === active}
-                style={{ left: x + "%", top: y + "%" }}
-                onClick={() => choose(i)}
-              >
-                <Icon />
-                {name}
-              </button>
+          <Demonstration />
+        </section>
+        <section className="walk" id="process">
+          <div className="between">
+            <div className="kicker">
+              <span />
+              How it works
+            </div>
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() => (signed ? go(0) : launch(true))}
+            >
+              {signed ? "Open your report" : "Explore full sample"}
+              <ArrowUpRight />
+            </button>
+          </div>
+          <div className="steps">
+            {[
+              [
+                ArrowUpFromLine,
+                "Upload",
+                "Choose a PDF or DOCX, or paste your text. Add a job description if you have one.",
+              ],
+              [
+                ScanLine,
+                "Understand",
+                "See the estimated ATS score, inspect exact lines, and separate missing evidence from missing skills.",
+              ],
+              [
+                FilePenLine,
+                "Improve",
+                "Test an edit, compare the new score, then save a version or export a clean resume.",
+              ],
+            ].map(([Icon, title, body]: any, i) => (
+              <article key={title}>
+                <div>
+                  <Icon />
+                  <small>0{i + 1}</small>
+                </div>
+                <h2>{title}</h2>
+                <p>{body}</p>
+              </article>
             ))}
-            <div className="focusnode">
-              <code>CAREER DNA</code>
-              <strong>{points[active][1]}</strong>
-              <small>Sample profile</small>
-            </div>
           </div>
-        </div>
-        <div className="between" id="inside">
+        </section>
+        <section id="privacy" className="privacy">
           <div>
-            <div className="eyebrow">Inside NEXHEM</div>
-            <h2>From evidence to action</h2>
+            <div className="kicker">
+              <span />
+              Your data
+            </div>
+            <h2>Stay in control.</h2>
           </div>
-          <code>Understand. Evolve. Outperform.</code>
-        </div>
-        <div className="showcase">
-          <article>
-            <div className="between">
-              <FileScan />
-              <small>Sample edit</small>
-            </div>
-            <h3>Resume Laboratory</h3>
-            <div className="row">
-              {["Original", "Revised"].map((s, i) => (
-                <button
-                  className={after === !!i ? "active" : ""}
-                  key={s}
-                  onClick={() => swap(!!i)}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
+          <div>
             <p>
-              {after
-                ? "Built a Flask API serving 300 requests per minute."
-                : "Was responsible for building an API using Flask that serves 300 requests each minute."}
+              We process documents on the server. Guest data expires after 24
+              hours and is removed at sign-out or during cleanup. You can export
+              or delete saved records in Settings.
             </p>
-          </article>
-          <article>
-            <Activity />
-            <h3>Job Intelligence</h3>
             <p>
-              Compare requirements against specific resume lines. Try a new
-              skill in a hypothetical scenario.
+              Scoring uses transparent rules. HEM AI only sends selected text
+              and context to an external provider with your permission.
             </p>
-            <div className="minichart">
-              {[3, 6, 2, 7, 5, 9, 7, 10, 13, 10, 14, 17, 16, 20].map((v, i) => (
-                <i key={i} style={{ height: v * 3 }} />
-              ))}
-            </div>
-          </article>
-          <article>
-            <BrainCircuit />
-            <h3>HEMIX AI</h3>
-            <p>
-              Practice a project deep dive with follow-up questions and review
-              your answers.
-            </p>
-            <div className="wave">
-              {Array.from({ length: 54 }, (_, i) => (
-                <i
-                  key={i}
-                  style={{
-                    height:
-                      8 + 44 * Math.sin(i * 7) ** 2 * Math.cos(i * 0.2) ** 2,
-                  }}
-                />
-              ))}
-            </div>
-          </article>
-        </div>
-        <div className="grid" id="privacy">
-          <article>
-            <h3>
-              <GitFork /> How it works
-            </h3>
-            <p>
-              Flask extracts your document and indexes evidence by section. A
-              weighted rubric scores the text. React maps each skill back to its
-              source.
-            </p>
-          </article>
-          <article>
-            <h3>
-              <ShieldCheck /> Your data, your choice
-            </h3>
-            <p>
-              Guest data expires after 24 hours. Enable external AI to send
-              selected text to Gemini or Groq. Export or erase your workspace in
-              Settings.
-            </p>
-          </article>
-        </div>
-        <footer className="between">
-          <Logo />
-          <span>Built by Nelli Hemanth</span>
-          <div className="row">
-            <a href="https://github.com/hemanthnelli1/resume-intelligence-platform">
-              GitHub ↗
-            </a>
-            <a href="https://hemanthnelliportfolio.vercel.app/">Portfolio ↗</a>
+            <button
+              className="solid"
+              disabled={busy}
+              onClick={() => launch(false, 1)}
+            >
+              Analyze my resume
+              <ArrowRight />
+            </button>
           </div>
-        </footer>
+        </section>
       </main>
+      <Signature />
     </div>
   );
 }

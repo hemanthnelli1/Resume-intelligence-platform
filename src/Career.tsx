@@ -12,6 +12,7 @@ import {
   percent,
   useOS,
 } from "./core";
+import { Alignment } from "./Results";
 function Evidence({ skills }) {
   const { v } = useOS();
   const lines = new Set<number>();
@@ -38,6 +39,7 @@ function Jobs() {
   const m = job?.match;
   return (
     <>
+      {m && <Alignment />}
       <div className="grid">
         <Panel title="Add opportunity">
           <form
@@ -108,6 +110,18 @@ function Jobs() {
               opportunity to use it throughout the workspace.
             </p>
           )}
+          {job && (
+            <button
+              onClick={() =>
+                run(async () => {
+                  await api("profile", { job: null });
+                  await reload();
+                })
+              }
+            >
+              Clear target
+            </button>
+          )}
           {!v && <Go p={1}>Analyze a resume for matching</Go>}
           {m && (
             <>
@@ -155,7 +169,7 @@ function Jobs() {
           <Panel title="Resume evidence">
             <Tags items={m.matched} tone="green" />
             <Evidence skills={m.matched} />
-            <h3>Missing skills</h3>
+            <h3>Not found in resume</h3>
             <Tags items={m.missing} tone="warn" />
             {Object.entries<string[]>(m.partial).map(([k, x]) => (
               <p key={k}>
@@ -185,7 +199,7 @@ function Jobs() {
                   )
                 }
               >
-                Compare with HEMIX
+                Compare with HEM AI
               </button>
             </div>
           </Panel>

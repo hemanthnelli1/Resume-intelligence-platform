@@ -163,7 +163,7 @@ def guard():
         if len(q) >= {"login": 12, "ai": 15, "general": 300}[bucket]:
             abort(429)
         q.append(g.start)
-    if request.endpoint in ("bootstrap", "auth"):
+    if request.endpoint in ("bootstrap", "auth", "example"):
         return
     if not session.get("key"):
         abort(401)
@@ -548,6 +548,50 @@ def batch(c, t, vid, values):
         c.execute(t.insert(), [dict(version=vid, **item) for item in values])
 
 
+@app.post("/api/preview")
+def file_preview():
+    file = request.files.get("file")
+    if not file:
+        raise ValueError("Choose a document first.")
+    return {"body": docs.clean(docs.extract(*docs.validate(file)))}
+
+
+@app.post("/api/simulate")
+def simulate():
+    payload = data()
+    text = docs.clean(payload.get("body"))
+    with engine.connect() as c:
+        original = version(c, integer(payload, "version"))
+    entries = a.segment(text)
+    if not entries:
+        raise ValueError("Add content below the headings.")
+    stage = original["data"].get("stage", "auto")
+    result = a.diagnose(entries, text, stage)
+    baseline = original["data"]
+    if baseline.get("rubric") != a.RUBRIC:
+        baseline = a.diagnose(
+            a.segment(original["body"]), original["body"], result["stage"]
+        )
+    return {"original": baseline, "preview": result}
+
+
+@app.post("/api/example")
+def example():
+    # A bounded read-only demonstration with the same checks as ingestion.
+    payload = data()
+    body = docs.clean(value(payload, "body", 2400))
+    job = docs.clean(value(payload, "job", 1500))
+    entries = a.segment(body)
+    if not entries:
+        raise ValueError("Add resume content.")
+    skills = a.detect(body)
+    return {
+        "result": a.diagnose(entries, body),
+        "skills": skills,
+        "match": a.match(job, body, skills),
+    }
+
+
 @app.post("/api/analyze")
 def analyze():
     file = request.files.get("file")
@@ -557,10 +601,16 @@ def analyze():
         file.filename[:150] if file else "Snapshot"
     )
 
+    stage = value(request.form, "stage", 20, True) or "auto"
+    job_text = value(request.form, "jobDescription", 50000, True)
+    if job_text:
+        job_text = docs.clean(job_text)
+    job_title = value(request.form, "jobTitle", 140, True) or "Target role"
+
     def process():
         yield {"stage": "Validating document"}
         raw = docs.validate(file, buffer) if file else None
-        yield {"stage": "Extracting content"}
+        yield {"stage": "Reading resume"}
         previews = []
         text = (
             (yield from background(docs.extract, *raw, previews=previews))
@@ -568,29 +618,45 @@ def analyze():
             else request.form.get("body", "")
         )
         body = docs.clean(text)
-        yield {"stage": "Detecting sections"}
+        yield {"stage": "Extracting resume sections"}
         entries = a.segment(body)
         if not entries:
             raise ValueError("Add content below your section headings.")
-        yield {"stage": "Identifying entities"}
+        yield {"stage": "Checking ATS readability"}
+        parsing_flags = a.readability(entries)
         projects = [
             dict(name=e["text"][:130], body=e["text"])
             for e in entries
             if e["section"] == "Projects"
         ]
-        yield {"stage": "Normalizing skills"}
+        yield {"stage": "Identifying skills"}
         for e in entries:
             e["skills"] = a.detect(e["text"])
         skills = list(dict.fromkeys(s for e in entries for s in e["skills"]))
-        yield {"stage": "Generating search representations"}
+        yield {"stage": "Indexing resume evidence"}
         vectors = yield from background(a.index, entries)
-        yield {"stage": "Evaluating resume structure"}
-        result = a.diagnose(entries, body)
+        yield {"stage": "Evaluating content quality and missing information"}
+        result = a.diagnose(entries, body, stage, parsing_flags)
         result["pages"] = len(previews)
-        yield {"stage": "Building Career DNA"}
+        yield {"stage": "Connecting skill evidence"}
         nodes, edges = a.graph(entries, skills)
-        yield {"stage": "Preparing insights"}
+        yield {"stage": "Generating recommendations"}
+        result["priorities"] = list(
+            dict.fromkeys(
+                x["title"] for x in result["issues"] if x["severity"] != "Strength"
+            )
+        )[:3]
+        if job_text:
+            yield {"stage": "Matching job requirements"}
         with engine.begin() as c:
+            if job_text:
+                add_job(c, job_title, job_text)
+            elif request.form.get("standalone") == "true":
+                c.execute(
+                    update(db.preferences)
+                    .where(db.preferences.c.owner == g.uid)
+                    .values(data={**g.pref, "job": None})
+                )
             vid = db.insert(
                 c,
                 db.versions,
@@ -672,23 +738,27 @@ def jobs():
     )
     name = value(request.form, "name", 140)
     with engine.begin() as c:
-        if len(owned(c, db.jobs)) >= 20:
-            raise ValueError("Remove a job before saving more than 20.")
-        job = db.insert(c, db.jobs, owner=g.uid, name=name, body=body)
-        for v in db.rows(c, db.versions, db.versions.c.document == g.doc["id"]):
-            db.insert(
-                c,
-                db.matches,
-                version=v["id"],
-                job=job,
-                data=a.match(body, v["body"], a.detect(v["body"])),
-            )
-        c.execute(
-            update(db.preferences)
-            .where(db.preferences.c.owner == g.uid)
-            .values(data={**g.pref, "job": job})
+        return {"id": add_job(c, name, body)}
+
+
+def add_job(c, name, body):
+    if len(owned(c, db.jobs)) >= 20:
+        raise ValueError("Remove a job before saving more than 20.")
+    job = db.insert(c, db.jobs, owner=g.uid, name=name, body=body)
+    for v in db.rows(c, db.versions, db.versions.c.document == g.doc["id"]):
+        db.insert(
+            c,
+            db.matches,
+            version=v["id"],
+            job=job,
+            data=a.match(body, v["body"], a.detect(v["body"])),
         )
-    return {"id": job}
+    c.execute(
+        update(db.preferences)
+        .where(db.preferences.c.owner == g.uid)
+        .values(data={**g.pref, "job": job})
+    )
+    return job
 
 
 @app.post("/api/scenario")
@@ -971,20 +1041,36 @@ def retrieve(c, v, j, tool, question):
             items, key=lambda r: a.similarity(query, r["embedding"]), reverse=True
         )[:6]
         for r in top:
-            sources[r["source"]] = redact(r["body"][:420])
-        sources["Resume v" + str(v["id"])] = v["data"]["dimensions"]
+            if not r["source"].startswith("Contact "):
+                sources[r["source"]] = redact(r["body"][:420])
+        sources["Resume v" + str(v["id"])] = {
+            "dimensions": v["data"]["dimensions"],
+            "estimatedATS": v["score"],
+            "rubric": v["data"].get("rubric", "legacy"),
+            "stage": v["data"].get("stage", "unknown"),
+        }
+        sources["Priority checks"] = [
+            {
+                "finding": x["title"],
+                "why": x["why"],
+                "fix": x["fix"],
+                "line": x["line"] + 1 if x["line"] >= 0 else None,
+            }
+            for x in v["data"]["issues"]
+            if x["severity"] != "Strength"
+        ][:5]
         sources["Skills"] = [
             s["name"] for s in db.rows(c, db.skills, db.skills.c.version == v["id"])
         ][:50]
         if tool == "versions":
             sources["Versions"] = [
-                (r["name"], r["score"])
+                (redact(r["name"]), r["score"])
                 for r in db.rows(c, db.versions, db.versions.c.document == g.doc["id"])[
                     :8
                 ]
             ]
     if j:
-        sources["Target role"] = j["name"] + " " + redact(j["body"][:1200])
+        sources["Target role"] = redact(j["name"]) + " " + redact(j["body"][:1200])
         if v:
             match = db.one(
                 c,
@@ -993,6 +1079,11 @@ def retrieve(c, v, j, tool, question):
                 db.matches.c.version == v["id"],
             )["data"]
             sources["Gaps"] = match["missing"]
+            sources["Job fit"] = {
+                "weightedSkills": match["compatibility"],
+                "matched": match["matched"],
+                "partial": match["partial"],
+            }
     if tool == "jobs" and v:
         ratings = {
             x["job"]: x["data"]["compatibility"]
@@ -1066,7 +1157,7 @@ def rewrite():
         + json.dumps(dict(line=line, role=redact(role)))
     )
     raw = (
-        "".join(ai.stream(prompt))
+        "".join(ai.stream(prompt, structured=True))
         .strip()
         .removeprefix("```json")
         .removesuffix("```")
@@ -1113,14 +1204,25 @@ def assistant():
             sources["Recent chat"] = [
                 (redact(x["question"][:240]), redact(x["answer"][:300]))
                 for x in db.rows(c, db.messages, db.messages.c.conversation == cid)[:2]
+                if x["data"].get("version") == (v["id"] if v else None)
             ][::-1]
+    # Preserve the entire question and omit whole low-priority sources when
+    # necessary. Never cut serialized JSON or cite evidence that was omitted.
+    selected = {}
+    budget = 14500 - len(question)
+    for label, record in sources.items():
+        cost = len(json.dumps({label: record}, ensure_ascii=False))
+        if cost <= budget:
+            selected[label] = record
+            budget -= cost
+    sources = selected
     prompt = (
         TOOLS[tool]
         + "\n"
         + json.dumps(
-            {"workspace": page, "evidence": sources, "request": redact(question)},
+            {"workspace": page, "request": redact(question), "evidence": sources},
             ensure_ascii=False,
-        )[:15000]
+        )
     )
 
     def process():
@@ -1128,7 +1230,12 @@ def assistant():
         for token in ai.stream(prompt):
             reply += token
             yield {"token": token}
-        meta = dict(sources=list(sources), tool=tool, page=page)
+        meta = dict(
+            sources=list(sources),
+            tool=tool,
+            page=page,
+            version=v["id"] if sources and v else None,
+        )
         if d.get("save") is True:
             with engine.begin() as c:
                 db.insert(

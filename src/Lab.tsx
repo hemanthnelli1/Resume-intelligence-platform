@@ -6,8 +6,9 @@ import {
   Undo2,
   Redo2,
   Save,
-  ScanLine,
-  Upload,
+  Maximize,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import {
   api,
@@ -16,7 +17,6 @@ import {
   save,
   Panel,
   Dialog,
-  FileInput,
   useOS,
   Empty,
   Go,
@@ -25,7 +25,8 @@ import {
   percent,
   Tags,
 } from "./core";
-import { Breakdown, Trend } from "./Overview";
+import { Breakdown, labels } from "./Results";
+import { Trend } from "./Trend";
 function Diff({ a, b }) {
   return (
     <div className="diff">
@@ -41,105 +42,25 @@ function Diff({ a, b }) {
     </div>
   );
 }
-function Ingest({ close }) {
-  const { reload, run, busy } = useOS();
-  const [file, setFile] = useState<File | null>(null),
-    [text, setText] = useState(""),
-    [name, setName] = useState(""),
-    [stage, set] = useState<string[]>([]),
-    [error, fail] = useState("");
-  const ctrl = useRef<AbortController | null>(null);
-  useEffect(() => () => ctrl.current?.abort(), []);
-  function submit(e) {
-    e.preventDefault();
-    run(async () => {
-      try {
-        set([]);
-        fail("");
-        const d = new FormData();
-        if (file) d.set("file", file);
-        else d.set("body", text);
-        d.set("name", name);
-        ctrl.current = new AbortController();
-        await stream(
-          "analyze",
-          d,
-          (r) => {
-            if (r.stage) set((prev) => [...prev, r.stage]);
-          },
-          ctrl.current.signal,
-        );
-        await reload(0);
-        close();
-      } catch (e: any) {
-        fail(
-          e.name === "AbortError"
-            ? "Upload stopped. Check version history before retrying."
-            : e.message,
-        );
-      }
-    });
-  }
-  return (
-    <Dialog title="Add resume" close={close}>
-      <form onSubmit={submit}>
-        <label>
-          Version name
-          <input
-            maxLength={150}
-            placeholder="Optional"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <FileInput file={file} setFile={setFile} />
-        {!file && (
-          <label>
-            Or paste resume text
-            <textarea
-              value={text}
-              required
-              minLength={20}
-              maxLength={50000}
-              onChange={(e) => setText(e.target.value)}
-              rows={6}
-            />
-          </label>
-        )}
-        {stage.length > 0 && (
-          <div className={busy ? "scan" : ""} role="status">
-            {stage.map((x, i) => (
-              <div key={x}>
-                {i + 1} · {x}
-              </div>
-            ))}
-          </div>
-        )}
-        {error && <div role="alert">{error}</div>}
-        {busy ? (
-          <button type="button" onClick={() => ctrl.current?.abort()}>
-            Cancel
-          </button>
-        ) : (
-          <button className="solid">
-            <ScanLine />
-            {error ? "Retry" : "Analyze resume"}
-          </button>
-        )}
-        <small>
-          Local processing. We store extracted text and PDF page previews.
-          Scanned PDFs require server OCR.
-        </small>
-      </form>
-    </Dialog>
-  );
-}
 function Exports({ body, modern = true }) {
   const { run } = useOS();
+  const [confirmed, confirmFacts] = useState(false);
+  useEffect(() => confirmFacts(false), [body]);
   return (
     <div className="row">
-      <button onClick={() => window.print()}>Print / PDF</button>
+      <label className="verifyFacts">
+        <input
+          type="checkbox"
+          checked={confirmed}
+          onChange={(e) => confirmFacts(e.target.checked)}
+        />
+        I verified the facts in this version
+      </label>
+      <button disabled={!confirmed} onClick={() => window.print()}>
+        Print / PDF
+      </button>
       <button
+        disabled={!confirmed}
         onClick={() =>
           run(async () =>
             save(
@@ -151,7 +72,9 @@ function Exports({ body, modern = true }) {
       >
         DOCX
       </button>
-      <button onClick={() => save("resume.txt", body)}>TXT</button>
+      <button disabled={!confirmed} onClick={() => save("resume.txt", body)}>
+        TXT
+      </button>
     </div>
   );
 }
@@ -195,12 +118,27 @@ function Paper({
     </div>
   );
 }
-function Xray({ edit }) {
-  const { v, job } = useOS();
+export function Xray({ edit }) {
+  const { v, job, focusLine } = useOS();
+  const [zoom, resize] = useState(1),
+    [full, maximize] = useState(false);
   const [filter, set] = useState("All"),
     [index, pick] = useState(0),
     [original, show] = useState(false);
   const all = [
+    ...(focusLine >= 0 && !v.data.issues.some((i) => i.line === focusLine)
+      ? [
+          {
+            line: focusLine,
+            text: v.body.split("\n")[focusLine],
+            title: "Source evidence",
+            severity: "Evidence",
+            basis: "Explicit text",
+            why: "This is the extracted line behind the selected observation.",
+            fix: "Verify wording against your original document.",
+          },
+        ]
+      : []),
     ...v.data.issues,
     ...(job?.match?.missing || []).map((s) => ({
       line: -1,
@@ -219,24 +157,28 @@ function Xray({ edit }) {
   const issue = items[index];
   function choose(i) {
     pick(i);
-    document
-      .getElementById("line" + items[i]?.line)
-      ?.scrollIntoView({ block: "center" });
+    show(false);
+    requestAnimationFrame(() =>
+      document
+        .getElementById("line" + items[i]?.line)
+        ?.scrollIntoView({ block: "center" }),
+    );
   }
   useEffect(() => {
-    const q = sessionStorage.find;
-    delete sessionStorage.find;
-    if (q) {
-      const i = items.findIndex((x) => x.text === q);
+    if (focusLine >= 0) {
+      const i = items.findIndex((x) => x.line === focusLine);
       if (i >= 0) choose(i);
-      else
-        document
-          .getElementById("line" + v.body.split("\n").indexOf(q))
-          ?.scrollIntoView({ block: "center" });
     }
+  }, [focusLine]);
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") maximize(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
   }, []);
   return (
-    <div className="split">
+    <div className={"split xray " + (full ? "expanded" : "")}>
       <Panel
         title={original ? "PDF original" : "Extracted original"}
         action={<code>{v.name}</code>}
@@ -246,25 +188,52 @@ function Xray({ edit }) {
             {original ? "View text highlights" : "View original PDF"}
           </button>
         )}
+        <div className="row zooms">
+          <button
+            aria-label="Zoom out"
+            disabled={zoom <= 0.75}
+            onClick={() => resize(zoom - 0.25)}
+          >
+            <ZoomOut />
+          </button>
+          <small>{zoom * 100}%</small>
+          <button
+            aria-label="Zoom in"
+            disabled={zoom >= 2}
+            onClick={() => resize(zoom + 0.25)}
+          >
+            <ZoomIn />
+          </button>
+          <button onClick={() => maximize(!full)}>
+            <Maximize />
+            {full ? "Exit full screen" : "Full screen"}
+          </button>
+        </div>
+        <small>
+          Text highlights follow extracted lines. Red flags critical issues,
+          amber suggests improvements and green shows strengths.
+        </small>
         <div className="scroll">
-          {original ? (
-            Array.from({ length: v.data.pages }, (_, i) => (
-              <img
-                width="100%"
-                loading="lazy"
-                key={i}
-                alt={"Resume page " + (i + 1)}
-                src={"/api/version/" + v.id + "/preview/" + (i + 1)}
+          <div style={{ width: zoom * 100 + "%", ["--zoom" as string]: zoom }}>
+            {original ? (
+              Array.from({ length: v.data.pages }, (_, i) => (
+                <img
+                  width="100%"
+                  loading="lazy"
+                  key={i}
+                  alt={"Resume page " + (i + 1)}
+                  src={"/api/version/" + v.id + "/preview/" + (i + 1)}
+                />
+              ))
+            ) : (
+              <Paper
+                body={v.body}
+                issues={items}
+                selected={issue}
+                onPick={(x) => pick(items.indexOf(x))}
               />
-            ))
-          ) : (
-            <Paper
-              body={v.body}
-              issues={items}
-              selected={issue}
-              onPick={(x) => pick(items.indexOf(x))}
-            />
-          )}
+            )}
+          </div>
         </div>
       </Panel>
       <div>
@@ -303,7 +272,10 @@ function Xray({ edit }) {
               </div>
               <div className="inset">
                 <small>
-                  {issue.severity} · {issue.confidence} confidence{" "}
+                  {issue.severity} · {issue.basis || "Check manually"}{" "}
+                  {issue.deduction
+                    ? " · −" + issue.deduction + " pts in this check"
+                    : ""}{" "}
                   {issue.line >= 0 ? " · L" + (issue.line + 1) : ""}
                 </small>
                 <h3>{issue.title}</h3>
@@ -328,7 +300,17 @@ function Xray({ edit }) {
   );
 }
 function Editor({ initial }) {
-  const { v, s, job, run, busy, reload, notify } = useOS();
+  const { v, s, job, run, busy, reload, notify, ask, go } = useOS();
+  const [simulation, simulate] = useState<any>(null),
+    [candidate, propose] = useState(""),
+    [origin, setOrigin] = useState("");
+  async function preview(draft) {
+    const data = await api("simulate", { version: v.id, body: draft });
+    simulate(data);
+    propose(draft);
+    setOrigin(text);
+  }
+  const [local, setLocal] = useState(false);
   const [stack, update] = useState([s.draft ?? v.body]),
     [pos, move] = useState(0),
     [line, pick] = useState(Math.max(0, initial)),
@@ -414,6 +396,7 @@ function Editor({ initial }) {
   function rewrite() {
     run(async () => {
       suggest("");
+      setLocal(false);
       const r = await api("ai/rewrite", { line: current, role: job?.name });
       const editor = ref.current;
       if (
@@ -460,21 +443,94 @@ function Editor({ initial }) {
             onClick={() =>
               run(async () => {
                 clearTimeout(timer.current);
+                flush();
                 await pending.current;
                 const d = new FormData();
                 d.set("name", name || "Revision " + (s.versions.length + 1));
                 d.set("body", text);
+                d.set("stage", v.data.stage || "auto");
                 await stream("analyze", d, () => {});
                 await reload(0);
-                notify("Version saved");
+                go(0);
+                notify("Version saved and reanalyzed");
               })
             }
           >
             <Save />
-            Save snapshot
+            Save &amp; reanalyze
           </button>
         </div>
       </div>
+      {!v.data.rubric && (
+        <p className="legacyNotice">
+          This snapshot used a previous rubric. Simulation reevaluates both
+          texts with the current checks.
+        </p>
+      )}
+      <section className="simulator">
+        <div className="between">
+          <div>
+            <div className="kicker">Score Impact Simulator</div>
+            <p>
+              Compare your draft with the saved version without changing the
+              original.
+            </p>
+          </div>
+          <button disabled={busy} onClick={() => run(() => preview(text))}>
+            Preview score
+          </button>
+        </div>
+        {simulation && origin === text && (
+          <div>
+            <h2>
+              {simulation.original.score} → {simulation.preview.score} / 100
+            </h2>
+            <p>
+              Original → preview · {simulation.preview.rubric} ·{" "}
+              {simulation.preview.stage}
+            </p>
+            {Object.entries<any>(simulation.preview.dimensions).map(
+              ([key, d]) => (
+                <div className="between" key={key}>
+                  <span>{labels[key]}</span>
+                  <b>
+                    {simulation.original.dimensions[key].points} → {d.points}
+                  </b>
+                </div>
+              ),
+            )}
+            <h3>Changes under review</h3>
+            <Diff a={v.body} b={candidate} />
+            <details>
+              <summary>
+                Remaining issues (
+                {
+                  simulation.preview.issues.filter(
+                    (x) => x.severity !== "Strength",
+                  ).length
+                }
+                )
+              </summary>
+              {simulation.preview.issues
+                .filter((x) => x.severity !== "Strength")
+                .map((x, i) => (
+                  <p key={i}>
+                    {x.title} · {x.fix}
+                  </p>
+                ))}
+            </details>
+            <button
+              onClick={() => {
+                if (candidate !== text) change(candidate);
+                simulate(null);
+                notify("Applied to Studio. Save to create a version.");
+              }}
+            >
+              Apply to Studio
+            </button>
+          </div>
+        )}
+      </section>
       <div className="grid">
         <Panel title="Draft" action={<small>Select a line to revise</small>}>
           <textarea
@@ -507,15 +563,70 @@ function Editor({ initial }) {
               Suggest rewrite
             </button>
           </div>
+          <div className="row">
+            <button
+              onClick={() =>
+                ask(
+                  "Suggest a professional summary based strictly on my saved resume. Cite the evidence.",
+                )
+              }
+            >
+              Summary suggestions
+            </button>
+            <button
+              onClick={() =>
+                ask(
+                  "Help me clarify the project descriptions in my saved resume. Ask for missing details first.",
+                )
+              }
+            >
+              Project suggestions
+            </button>
+            <button
+              onClick={() =>
+                ask(
+                  "Organize the skills explicitly listed on my resume by category. Omit any other skills.",
+                )
+              }
+            >
+              Organize skills
+            </button>
+          </div>
+          {current.trim() && !proposal && (
+            <button
+              onClick={() => {
+                const revised = current
+                  .replace(/\b(\w+)\s+\1\b/gi, "$1")
+                  .replace(/^(\s*[•*-]?\s*)responsible for\s+/i, "$1")
+                  .replace(/\bvarious\s+/i, "")
+                  .replace(/\s{2,}/g, " ")
+                  .trim();
+                suggest(
+                  revised === current
+                    ? "• " + current.replace(/^[•*–-]\s*/, "")
+                    : revised,
+                );
+                setLocal(true);
+              }}
+            >
+              Review a wording example
+            </button>
+          )}
           {proposal && (
             <>
+              <h3>Original</h3>
+              <blockquote>{current}</blockquote>
+              <h3>Proposed edit</h3>
               <Diff a={current} b={proposal} />
               <textarea
                 aria-label="Suggested change"
                 value={proposal}
                 onChange={(e) => suggest(e.target.value)}
               />
-              <small>AI draft · Check every claim before accepting.</small>
+              <small>
+                {local ? "Rule-based example" : "AI draft"} · Check every claim
+                before accepting.
+              </small>
               <div className="row">
                 <button
                   onClick={() => {
@@ -524,6 +635,20 @@ function Editor({ initial }) {
                   }}
                 >
                   Accept
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    run(() =>
+                      preview(
+                        lines
+                          .map((x, i) => (i === line ? proposal : x))
+                          .join("\n"),
+                      ),
+                    )
+                  }
+                >
+                  Simulate this change
                 </button>
                 <button onClick={() => suggest("")}>Reject</button>
               </div>
@@ -620,6 +745,7 @@ function History() {
                   const d = new FormData();
                   d.set("name", ("Restored · " + v.name).slice(0, 150));
                   d.set("body", v.body);
+                  d.set("stage", v.data.stage || "auto");
                   await stream("analyze", d, () => {});
                   await reload(0);
                   notify("Version restored");
@@ -628,7 +754,7 @@ function History() {
           >
             Restore version
           </button>
-          <Go p={1}>Edit and save a snapshot</Go>
+          <Go p={9}>Edit and save a snapshot</Go>
         </Panel>
       </div>
       {other && (
@@ -677,51 +803,19 @@ function History() {
   );
 }
 export default function Lab() {
-  const { v, page, upload, setUpload } = useOS();
-  const [mode, change] = useState(-2);
-  return (
+  const { v, page, focusLine } = useOS();
+  if (!v) return <Empty />;
+  return page === 8 ? (
+    <History />
+  ) : (
     <>
-      {page === 1 && (
-        <div className="between">
-          <div className="row">
-            {v && (
-              <>
-                <button
-                  className={mode === -2 ? "active" : ""}
-                  onClick={() => change(-2)}
-                >
-                  X-Ray
-                </button>
-                <button
-                  className={mode !== -2 ? "active" : ""}
-                  onClick={() => change(-1)}
-                >
-                  Editor
-                </button>
-                <Go p={8}>History</Go>
-              </>
-            )}
-          </div>
-          <button onClick={() => setUpload(true)}>
-            <Upload />
-            Add resume
-          </button>
-        </div>
-      )}
-      {!v ? (
-        <Empty>
-          <button className="solid" onClick={() => setUpload(true)}>
-            Upload or paste text
-          </button>
-        </Empty>
-      ) : page === 8 ? (
-        <History />
-      ) : mode === -2 ? (
-        <Xray edit={change} />
-      ) : (
-        <Editor initial={mode} />
-      )}
-      {upload && page === 1 && <Ingest close={() => setUpload(false)} />}
+      <div className="between studioIntro">
+        <small>
+          Editing a draft of {v.name}. Your original stays in History.
+        </small>
+        <Go p={8} />
+      </div>
+      <Editor initial={focusLine} />
     </>
   );
 }

@@ -202,17 +202,55 @@ def index(entries):
     ]
 
 
-DEFAULT_WEIGHTS = {"Structure": 30, "Parsing": 20, "Evidence": 30, "Clarity": 20}
+RUBRIC = "ATS-2.0"
+DEFAULT_WEIGHTS = {
+    "Parsing": 25,
+    "Structure": 20,
+    "Skills": 20,
+    "Evidence": 25,
+    "Clarity": 10,
+}
 WEIGHTS = json.loads(os.getenv("SCORE_WEIGHTS", json.dumps(DEFAULT_WEIGHTS)))
-if WEIGHTS.keys() != DEFAULT_WEIGHTS.keys() or min(WEIGHTS.values()) <= 0:
-    raise ValueError("Invalid SCORE_WEIGHTS")
+if (
+    WEIGHTS.keys() != DEFAULT_WEIGHTS.keys()
+    or any(type(n) != int or n <= 0 for n in WEIGHTS.values())
+    or sum(WEIGHTS.values()) != 100
+):
+    raise ValueError(
+        "SCORE_WEIGHTS must specify the five positive integer weights totalling 100"
+    )
+STAGES = ("auto", "graduate", "professional", "switcher")
 
 
 def pct(a, b):
     return min(100, round(100 * a / b)) if b else None
 
 
-def diagnose(entries, body):
+def readability(entries):
+    return {
+        e["line"]
+        for e in entries
+        if re.search(r"\ufffd|\S{65,}|\t.*\t|\|.*\|.*\|", e["text"])
+    }
+
+
+def diagnose(entries, body, stage="auto", parsing_flags=None):
+    if stage not in STAGES:
+        raise ValueError("Select a valid career stage.")
+    groups = {e["section"] for e in entries}
+    inferred = stage == "auto"
+    if inferred:
+        stage = (
+            "graduate"
+            if "Experience" not in groups
+            and groups & {"Projects", "Education", "Internships"}
+            else "professional"
+        )
+    work = {"Experience", "Projects", "Internships", "Achievements"}
+    demonstrated = bool(groups & work)
+    skills = list(dict.fromkeys(k for e in entries for k in detect(e["text"])))
+    examples = [e for e in entries if e["section"] in work and detect(e["text"])]
+    contact = bool(re.search(r"[\w.+-]+@[\w.-]+\.\w+|(?:\+?\d[ .()-]*){9,14}", body))
     issues = []
 
     def issue(e, title, why, fix, severity="Review", confidence="Medium"):
@@ -228,16 +266,34 @@ def diagnose(entries, body):
             )
         )
 
-    groups = {e["section"] for e in entries}
-    for section in ["Education", "Skills", "Experience", "Projects"]:
-        if section not in groups and not (
-            section == "Experience" and "Internships" in groups
-        ):
+    for section, present, fix in [
+        (
+            "contact details",
+            contact,
+            "Include a working email or phone number in plain text.",
+        ),
+        (
+            "Skills",
+            "Skills" in groups,
+            "Group relevant tools you can demonstrate under Skills.",
+        ),
+        (
+            "Education",
+            bool(groups & {"Education", "Certifications"}),
+            "Include applicable education, training or certificates.",
+        ),
+        (
+            "experience or projects",
+            demonstrated,
+            "Describe an academic project, internship, volunteer contribution or employment you can verify.",
+        ),
+    ]:
+        if not present:
             issue(
                 {},
                 "Missing " + section,
-                "No populated heading detected.",
-                "Use a standard heading if applicable. Omit sections you cannot substantiate.",
+                "No recognizable " + section + " found in extracted text.",
+                fix,
                 "High",
             )
     claims = [
@@ -250,8 +306,8 @@ def diagnose(entries, body):
     seen = set()
     bullets = set()
     poor = set()
-    bad = set()
-    strong = 0
+    bad = readability(entries) if parsing_flags is None else parsing_flags
+    claim_lines = {e["line"] for e in claims}
     for e in entries:
         s = e["text"]
         normalized = s.lower().strip(" •*-–.")
@@ -266,8 +322,7 @@ def diagnose(entries, body):
             )
             poor.add(e["line"])
         seen.add(normalized)
-        if re.search(r"\ufffd|\S{65,}|\t.*\t|\|.*\|.*\|", s):
-            bad.add(e["line"])
+        if e["line"] in bad:
             issue(
                 e,
                 "Parsing risk",
@@ -316,13 +371,12 @@ def diagnose(entries, body):
             if re.search(pattern, normalized):
                 issue(e, title, why, fix)
                 poor.add(e["line"])
-        if e in claims:
+        if e["line"] in claim_lines:
             if re.search(
                 r"\b\d+([.,]\d+)?\s*(%|x\b|ms\b|users|tests|requests|hours|minutes|seconds|teams|records|customers|days|services|projects|endpoints)",
                 s,
                 re.I,
             ):
-                strong += 1
                 issue(
                     e,
                     "Measurable result",
@@ -337,34 +391,280 @@ def diagnose(entries, body):
                     "No recognized result or scale on this line.",
                     "Add a verified measure if available, or a concrete qualitative result.",
                 )
-    n = len(entries)
-    present = [
-        "Skills" in groups,
-        "Education" in groups,
-        bool(groups & {"Experience", "Internships"}),
-        "Projects" in groups,
-    ]
-    dimensions = {}
-    for k, count, total, why in [
-        ("Structure", sum(present), 4, "core sections populated"),
-        ("Parsing", n - len(bad), n, "lines without parsing flags"),
-        ("Evidence", strong, len(claims), "claim lines with a recognized measure"),
-        ("Clarity", n - len(poor), n, "lines without style flags"),
-    ]:
-        dimensions[k] = dict(
-            score=pct(count, total),
-            weight=WEIGHTS[k],
-            evidence=f"{count}/{total} {why}",
+    n = max(len(entries), 1)
+    for e in entries:
+        if len(e["text"].split()) > 40 and e["section"] != "Skills":
+            issue(
+                e,
+                "Long sentence",
+                "Dense lines can bury your contribution.",
+                "Split this into shorter statements while preserving the original meaning.",
+            )
+            poor.add(e["line"])
+        if e["section"] == "Projects" and len(e["text"].split()) < 4:
+            issue(
+                e,
+                "Unclear project description",
+                "A title alone does not show your contribution.",
+                "Describe the problem, your action and the verified result.",
+            )
+            poor.add(e["line"])
+    if not skills:
+        issue(
+            {},
+            "No recognized skill terms",
+            "The local vocabulary did not identify named tools. It may miss terms from other fields.",
+            "Use specific, accurate names for tools and methods in your field.",
         )
-    score = round(
-        sum((v["score"] or 0) * v["weight"] for v in dimensions.values())
-        / sum(WEIGHTS.values())
+    elif not examples:
+        issue(
+            {},
+            "Skills lack context",
+            "No recognized skill appears in an experience or project section.",
+            "Connect an existing skill to work you actually performed.",
+        )
+    if not claims:
+        issue(
+            {},
+            "No detailed contribution",
+            "No work or project statement with at least four words was found.",
+            "Write a clear action, the object of your work and a verified result.",
+            "High",
+        )
+    measurable = {x["line"] for x in issues if x["severity"] == "Strength"}
+    action = re.compile(
+        r"^(?:[•*–-]\s*)?(?:built|created|led|implemented|coordinated|managed|wrote|reduced|increased|developed|designed|delivered|improved|analyzed|maintained|tested|resolved|organized|supported|designed|launched|trained|automated|deployed|facilitated|researched|produced|evaluated|taught|collaborated)\b",
+        re.I,
+    )
+    actions = [e for e in claims if action.search(e["text"])]
+    if claims and not actions:
+        issue(
+            claims[0],
+            "Unclear ownership",
+            "No recognized action verb starts a contribution. This is an English-language heuristic.",
+            "Lead with a verb that accurately describes your role.",
+        )
+    if not groups - {"Contact"}:
+        issue(
+            {},
+            "No standard headings",
+            "The text could not be grouped into recognized sections.",
+            "Use plain headings such as Skills, Projects and Education.",
+            "High",
+        )
+    if n < 3:
+        issue(
+            {},
+            "Limited readable text",
+            "Very few separate content lines were extracted.",
+            "Use separate lines for contact details, skills and contributions.",
+            "High",
+        )
+    dimensions = {}
+
+    # Every loss is assigned once. Multiple examples share the deduction.
+    def rule(category, fraction, titles, description):
+        maximum = WEIGHTS[category]
+        earned = round(maximum * fraction)
+        dimensions[category] = dict(
+            score=round(100 * earned / maximum),
+            weight=maximum,
+            points=earned,
+            evidence=description,
+        )
+        for loss, names in titles:
+            related = [x for x in issues if x["title"] in names]
+            if not related:
+                continue
+            for index, item in enumerate(related):
+                item["category"] = category
+                item["deduction"] = (
+                    item.get("deduction", 0)
+                    + loss // len(related)
+                    + int(index < loss % len(related))
+                )
+
+    # Allocate exact integer points by criterion with a final rounding reconciliation.
+    def category_score(name, criteria):
+        maximum = WEIGHTS[name]
+        earned = round(
+            sum(n * p for n, p, _, _ in criteria)
+            * maximum
+            / sum(n for n, _, _, _ in criteria)
+        )
+        loss = maximum - earned
+        raw = [n * (1 - p) for n, p, _, _ in criteria]
+        used = 0
+        allocated = []
+        for i, (_, _, names, _) in enumerate(criteria):
+            cumulative = round(loss * sum(raw[: i + 1]) / sum(raw)) if sum(raw) else 0
+            allocated.append((cumulative - used, names))
+            used = cumulative
+        rule(
+            name,
+            earned / maximum,
+            allocated,
+            " · ".join(description for _, _, _, description in criteria),
+        )
+
+    category_score(
+        "Parsing",
+        [
+            (
+                12,
+                1 - min(1, len(bad) * 4 / n),
+                {"Parsing risk"},
+                f"{n - len(bad)}/{n} readable lines",
+            ),
+            (
+                8,
+                bool(groups - {"Contact"}),
+                {"No standard headings"},
+                "Headings recognized"
+                if groups - {"Contact"}
+                else "No standard headings",
+            ),
+            (5, n >= 3, {"Limited readable text"}, f"{n} content lines"),
+        ],
+    )
+    category_score(
+        "Structure",
+        [
+            (
+                5,
+                contact,
+                {"Missing contact details"},
+                "Contact found" if contact else "Contact unverified",
+            ),
+            (
+                5,
+                "Skills" in groups,
+                {"Missing Skills"},
+                "Skills section" if "Skills" in groups else "Skills heading absent",
+            ),
+            (
+                4,
+                bool(groups & {"Education", "Certifications"}),
+                {"Missing Education"},
+                "Training found"
+                if groups & {"Education", "Certifications"}
+                else "No education or training heading",
+            ),
+            (
+                6,
+                demonstrated,
+                {"Missing experience or projects"},
+                "Work or projects found" if demonstrated else "No work examples",
+            ),
+        ],
+    )
+    category_score(
+        "Skills",
+        [
+            (
+                10,
+                bool(skills),
+                {"No recognized skill terms"},
+                f"{len(skills)} recognized skills",
+            ),
+            (
+                10,
+                bool(examples),
+                {"Skills lack context"} if skills else {"No recognized skill terms"},
+                f"{len(examples)} lines demonstrating tools",
+            ),
+        ],
+    )
+    goal = 1 if stage in ("graduate", "switcher") else 2
+    outcomes = len(measurable)
+    if 0 < outcomes < goal and outcomes == len(claims):
+        issue(
+            {},
+            "Limited outcome evidence",
+            "The professional rubric checks for two statements showing scale.",
+            "If applicable, describe a second verified result. Never invent a number.",
+        )
+    category_score(
+        "Evidence",
+        [
+            (
+                10,
+                bool(claims),
+                {"No detailed contribution"},
+                f"{len(claims)} project or work statements",
+            ),
+            (
+                5,
+                bool(actions),
+                {"Unclear ownership"} if claims else {"No detailed contribution"},
+                f"{len(actions)} action-led",
+            ),
+            (
+                10,
+                min(1, outcomes / goal),
+                {"Limited outcome evidence", "Missing measurable outcome"}
+                if claims
+                else {"No detailed contribution"},
+                f"{outcomes} measured · target {goal}",
+            ),
+        ],
+    )
+    category_score(
+        "Clarity",
+        [
+            (
+                10,
+                1 - min(1, len(poor) * 2 / n),
+                {
+                    "Weak verb",
+                    "Repeated word",
+                    "Unsupported claim",
+                    "Ambiguous description",
+                    "Mixed bullet styles",
+                    "Repeated statement",
+                    "Unclear project description",
+                    "Long sentence",
+                },
+                f"{n - len(poor)}/{n} lines without style flags",
+            )
+        ],
+    )
+    sections_by_line = {e["line"]: e["section"] for e in entries}
+    source_lines = body.splitlines()
+    for item in issues:
+        item.setdefault("category", "Evidence")
+        item.setdefault("deduction", 0)
+        item["basis"] = (
+            "Explicit text"
+            if item["severity"] == "Strength"
+            else "Inferred from text"
+            if item["line"] >= 0
+            else "Unverified in extracted text"
+        )
+        item["section"] = sections_by_line.get(item["line"], "Whole resume")
+        if item["line"] >= 0:
+            item["text"] = source_lines[item["line"]]
+        else:
+            item["text"] = (
+                "Detected sections: " + ", ".join(sorted(groups - {"Contact"}))
+                if groups - {"Contact"}
+                else "No recognizable section headings."
+            )
+    issues.sort(
+        key=lambda x: (
+            x["severity"] == "Strength",
+            -x["deduction"],
+            x["severity"] != "High",
+        )
     )
     return dict(
-        score=score,
+        score=sum(d["points"] for d in dimensions.values()),
         dimensions=dimensions,
         issues=issues,
         sections=sorted(groups),
+        rubric=RUBRIC,
+        stage=stage,
+        inferred=inferred,
         years=re.findall(r"\b\d+\+? years?\b", body, re.I),
     )
 
@@ -417,6 +717,8 @@ def decode(body):
         "Education": r"bachelor|master|degree|ph\.?d|b\.?tech",
         "Location / mode": r"remote|on.site|hybrid|location|based in",
         "Responsibilities": r"build|design|implement|manage|maintain|responsib|develop|collaborate|lead|deliver|test\b",
+        "Eligibility": r"eligib|clearance|work authori|citizen|visa|permit|sponsor|right to work|residen",
+        "Tools and technologies": r"tools?|technolog|framework|platform|stack|languages?",
         "Domain": r"cloud|security|data|frontend|backend|machine learning|mobile|devops",
     }
     return dict(
@@ -445,7 +747,31 @@ def match(body, resume, skills, extra=()):
     years = lambda s: max(
         [int(m) for m in re.findall(r"(\d+)\+?\s*years?", s, re.I)], default=0
     )
+    checks = []
+    lines = resume.splitlines()
+    tokenized = [set(keywords(line)) for line in lines]
+    for field, requirements in d["fields"].items():
+        for requirement in requirements:
+            tokens = set(keywords(requirement))
+            candidate = max(
+                enumerate(tokenized),
+                key=lambda line: len(tokens & line[1]),
+                default=(-1, set()),
+            )
+            overlap = tokens & candidate[1]
+            checks.append(
+                {
+                    "field": field,
+                    "requirement": requirement,
+                    "line": candidate[0] if overlap else -1,
+                    "basis": "Possible overlap · verify manually"
+                    if overlap
+                    else "Unverified",
+                    "terms": sorted(overlap)[:6],
+                }
+            )
     return dict(
+        checks=checks,
         **d,
         matched=found,
         missing=missing,

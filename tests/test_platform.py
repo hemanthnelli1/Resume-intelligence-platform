@@ -106,8 +106,9 @@ def test_ocr_rejects_incorrect_download(monkeypatch):
 
 def test_score_independent_of_job():
     d = a.diagnose(a.segment(BODY), BODY)
-    assert d["dimensions"]["Evidence"]["score"] == 50
-    assert d["dimensions"]["Structure"]["score"] == 100
+    assert d["dimensions"]["Evidence"]["points"] == 20
+    assert d["dimensions"]["Structure"]["points"] == 15  # Missing contact details
+    assert sum(i["deduction"] for i in d["issues"]) == 100 - d["score"]
     assert d["score"] == round(
         sum(x["score"] * x["weight"] for x in d["dimensions"].values()) / 100
     )
@@ -346,7 +347,7 @@ def test_rewrite_rejects_invented_facts(monkeypatch):
         ("Created Redis for [[N0]] teams", 503),
     ]:
         monkeypatch.setattr(
-            ai, "stream", lambda *_: iter([json.dumps(dict(revision=text))])
+            ai, "stream", lambda *_, **kw: iter([json.dumps(dict(revision=text))])
         )
         assert c.post("/api/ai/rewrite", json=payload).status_code == code
 
@@ -362,7 +363,7 @@ def test_rewrite_restores_only_original_metrics(monkeypatch):
         "Built [[N0]] Python services for [[N1]] uploads at [[N2]] uptime in 2 days.",
     ]:
 
-        def generate(prompt):
+        def generate(prompt, **kw):
             assert "1,200" not in prompt and "99.5%" not in prompt
             yield json.dumps({"revision": answer})
 
@@ -482,3 +483,130 @@ def test_limited_github_reports_partial_evidence(monkeypatch):
         "SQL": "Insufficient information"
     }
     assert len(calls) == 5
+
+
+GRADUATE = """Sample Student
+graduate@example.invalid
+Education
+BSc in Computer Science
+Skills
+Python, SQL
+Academic projects
+Built a Python search tool for 24 users."""
+PROFESSIONAL = """Example Professional
+professional@example.invalid
+Skills
+Flask, Python, Docker
+Education
+BSc Software Engineering
+Work Experience
+Built Flask tools supporting 120 users.
+Reduced service latency by 12% using Docker."""
+SWITCHER = """Example Analyst
+switcher@example.invalid
+Skills
+SQL, Python
+Education
+Diploma in accounting
+Employment
+Coordinated a team to reconcile financial data.
+Projects
+Created a SQL dashboard for 5 teams."""
+
+
+@pytest.mark.parametrize(
+    "body,stage",
+    [
+        (GRADUATE, "graduate"),
+        (PROFESSIONAL, "professional"),
+        (SWITCHER, "switcher"),
+        (BODY, "auto"),
+        ("Candidate with a nonstandard paragraph only", "auto"),
+        ("Contact\nSkills: SQL\nProjects\nTest\nSQL", "graduate"),
+    ],
+)
+def test_rubric_accounting_and_repeatability(body, stage):
+    result = a.diagnose(a.segment(body), body, stage)
+    assert result == a.diagnose(a.segment(body), body, stage)
+    assert result["rubric"] == "ATS-2.0"
+    assert result["score"] == sum(x["points"] for x in result["dimensions"].values())
+    assert sum(x["weight"] for x in result["dimensions"].values()) == 100
+    for category, dimension in result["dimensions"].items():
+        rows = [x for x in result["issues"] if x["category"] == category]
+        assert (
+            sum(x["deduction"] for x in rows)
+            == dimension["weight"] - dimension["points"]
+        )
+        assert all(x["text"] and x["fix"] and x["why"] and x["basis"] for x in rows)
+    if stage == "graduate":
+        assert not any("Missing experience" in x["title"] for x in result["issues"])
+    if body == GRADUATE:
+        assert result["dimensions"]["Evidence"]["points"] == 25
+
+
+def test_preview_does_not_save_and_optional_job_is_separate():
+    c = login()
+    for ext, raw in [
+        ("docx", documents.docx(GRADUATE, a.HEADINGS, True).read()),
+        ("pdf", pdf(GRADUATE)),
+        ("txt", GRADUATE.encode()),
+    ]:
+        res = c.post("/api/preview", data={"file": (io.BytesIO(raw), "resume." + ext)})
+        assert "Python" in res.json["body"]
+    assert not c.get("/api/state").json["versions"]
+    payload = {
+        "body": GRADUATE,
+        "stage": "graduate",
+        "standalone": "true",
+        "jobDescription": JOB
+        + "\nEligible to work in Oregon\nBachelor degree\nBuild APIs",
+    }
+    rows = events(c.post("/api/analyze", data=payload))
+    assert "Matching job requirements" in [x.get("stage") for x in rows]
+    state = c.get("/api/state").json
+    v = state["active"]
+    assert state["preferences"]["job"] == state["jobs"][0]["id"]
+    assert {"Eligibility", "Education", "Responsibilities"} <= {
+        x["field"] for x in state["jobs"][0]["match"]["checks"]
+    }
+    events(c.post("/api/analyze", data={**payload, "jobDescription": ""}))
+    state = c.get("/api/state").json
+    assert state["active"]["score"] == v["score"]
+    assert state["preferences"]["job"] is None
+    assert len(state["jobs"]) == 1
+
+
+def test_simulation_is_owned_non_persistent_and_equals_saved_revision():
+    c = login()
+    vid = analyze(c, GRADUATE)
+    payload = {"version": vid, "body": GRADUATE.replace("24 users", "people")}
+    assert login().post("/api/simulate", json=payload).status_code == 404
+    preview = c.post("/api/simulate", json=payload).json
+    assert preview["original"]["score"] > preview["preview"]["score"]
+    assert len(c.get("/api/state").json["versions"]) == 1
+    events(c.post("/api/analyze", data={"body": payload["body"], "stage": "graduate"}))
+    actual = c.get("/api/state").json["active"]
+    assert preview["preview"]["score"] == actual["score"]
+    assert preview["preview"]["dimensions"] == actual["data"]["dimensions"]
+
+
+def test_safety_response_and_schema(monkeypatch):
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def iter_lines(self, **kwargs):
+            yield b'data: {"promptFeedback":{"blockReason":"SAFETY"}}'
+
+    def respond(*args, **kwargs):
+        config = kwargs["json"]["generationConfig"]
+        assert config["responseMimeType"] == "application/json"
+        assert config["responseSchema"]["required"] == ["revision"]
+        return Reply()
+
+    monkeypatch.setattr(ai, "call", respond)
+    with pytest.raises(ai.Unavailable, match="blocked"):
+        list(ai.chunks("gemini", "fixture", "hello", True))

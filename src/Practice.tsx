@@ -185,7 +185,7 @@ function Arena() {
         <Panel title="Practice reports">
           <small>
             Local rubric · equal credit for topic overlap, explanation, example
-            and detail. Use HEMIX to review technical correctness.
+            and detail. Use HEM AI to review technical correctness.
           </small>
           {!s.interviews.length && (
             <p>Your completed interviews will appear here.</p>
@@ -244,7 +244,7 @@ function Feedback({ x }) {
           )
         }
       >
-        Review with HEMIX
+        Review with HEM AI
       </button>
     </div>
   );
@@ -401,7 +401,7 @@ function Toolkit() {
               disabled={x.length < 3}
               onClick={() => ask(task + "\n" + x)}
             >
-              Ask HEMIX
+              Ask HEM AI
             </button>
           </div>
           {out && (

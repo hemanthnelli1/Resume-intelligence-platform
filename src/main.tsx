@@ -21,24 +21,32 @@ import {
   api,
   pages,
   icons,
+  Signature,
+  navigation,
+  hints,
+  careerPages,
+  Tabs,
   Dialog,
   sample,
   sampleJob,
   stream,
 } from "./core";
-import Landing, { Core } from "./Landing";
+import Landing from "./Landing";
 import "@fontsource/jetbrains-mono/latin-400.css";
 import "./styles.css";
+import "./design.css";
 const Overview = lazy(() => import("./Overview")),
   Lab = lazy(() => import("./Lab")),
   DNA = lazy(() => import("./DNA")),
+  Analyzer = lazy(() => import("./Analyzer")),
+  Help = lazy(() => import("./Help")),
   Career = lazy(() => import("./Career")),
   Practice = lazy(() => import("./Practice")),
   Settings = lazy(() => import("./Settings")),
   Assistant = lazy(() => import("./Assistant"));
 const routes = [
   Overview,
-  Lab,
+  Analyzer,
   DNA,
   Career,
   Career,
@@ -46,14 +54,34 @@ const routes = [
   Practice,
   Career,
   Lab,
-  Overview,
+  Lab,
   Practice,
   Settings,
+  Assistant,
+  Help,
+];
+const legacy = [
+  "overview",
+  "resume-laboratory",
+  "career-dna",
+  "job-intelligence",
+  "career-multiverse",
+  "project-proof",
+  "interview-arena",
+  "skill-evolution",
+  "resume-time-machine",
+  "reports",
+  "toolkit",
+  "settings",
 ];
 const pageIndex = () =>
-  pages.findIndex(
-    (p) => "#" + p.toLowerCase().replaceAll(" ", "-") === location.hash,
-  );
+  location.hash === "#reports"
+    ? 0
+    : legacy.includes(location.hash.slice(1))
+      ? legacy.indexOf(location.hash.slice(1))
+      : pages.findIndex(
+          (p) => "#" + p.toLowerCase().replaceAll(" ", "-") === location.hash,
+        );
 function App() {
   const [ready, setReady] = useState(false),
     [temporaryStorage, setTemporaryStorage] = useState(false),
@@ -71,7 +99,9 @@ function App() {
     [toast, setToast] = useState(""),
     [error, setError] = useState(""),
     [prompt, setPrompt] = useState(""),
-    [upload, setUpload] = useState(false);
+    [reportTab, setReportTab] = useState(0),
+    [focusLine, setFocusLine] = useState(-1),
+    [selection, setSelection] = useState(0);
   const revision = useRef(0),
     timer = useRef<number>(0),
     generation = useRef(0);
@@ -103,7 +133,12 @@ function App() {
     setTheme(next.preferences.theme);
   }
   function go(p: number) {
-    if (p !== 1) setUpload(false);
+    if (p === 0) {
+      setReportTab(0);
+      setFocusLine(-1);
+    }
+    if (p !== 9 && p !== 0) setFocusLine(-1);
+    if (p !== 12) setPrompt("");
     open("");
     show(false);
     setError("");
@@ -121,7 +156,7 @@ function App() {
     await reload(0);
     go(0);
   }
-  async function launch(demo: boolean) {
+  async function launch(demo = false, destination = 1) {
     run(async () => {
       if (!signed) {
         await api("auth/guest", { theme });
@@ -138,7 +173,7 @@ function App() {
         }
       }
       await reload();
-      go(0);
+      go(demo ? 0 : destination);
     });
   }
   function toggle() {
@@ -148,15 +183,15 @@ function App() {
   }
   function ask(q = "") {
     setPrompt(q);
-    open("ai");
+    go(12);
   }
   function palette() {
+    setSelection(0);
     search("");
     open("search");
   }
   function startUpload() {
     go(1);
-    setUpload(true);
   }
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -193,7 +228,7 @@ function App() {
       window.removeEventListener("keydown", key);
     };
   }, []);
-  const job = s?.jobs.find((j) => j.id === s.preferences.job) || s?.jobs[0];
+  const job = s?.jobs.find((j) => j.id === s.preferences.job);
   const v = s?.active;
   const inApp = s && page >= 0,
     Component = routes[page];
@@ -216,15 +251,26 @@ function App() {
     busy,
     ask,
     issues,
-    upload,
-    setUpload,
+    reportTab,
+    setReportTab,
+    focusLine,
+    setFocusLine,
+    inspect: (line = -1) => {
+      go(0);
+      setFocusLine(line);
+      setReportTab(3);
+    },
+    editLine: (line = -1) => {
+      setFocusLine(line);
+      go(9);
+    },
     startUpload,
     open,
     prompt,
   };
   const suggestions = [
     ...pages.map((name, i) => ({ name, action: () => go(i) })),
-    { name: "Ask HEMIX AI", action: () => ask() },
+    { name: "Ask HEM AI", action: () => ask() },
     { name: "Upload resume", action: startUpload },
     {
       name: "Toggle theme",
@@ -236,8 +282,7 @@ function App() {
     ...(v?.body.split("\n").filter(Boolean) || []).map((name: string) => ({
       name,
       action: () => {
-        go(1);
-        sessionStorage.find = name;
+        ctx.inspect(v.body.split("\n").indexOf(name));
       },
     })),
   ]
@@ -300,24 +345,22 @@ function App() {
               <ChevronsUpDown />
             </button>
             <nav>
-              {pages.map((label, i) => {
+              {navigation.map((i) => {
+                const label = pages[i];
+                const active =
+                  page === i || (i === 2 && careerPages.includes(page));
                 const Icon = icons[i];
                 return (
                   <div key={i}>
-                    {[0, 6, 9].includes(i) && (
-                      <small>
-                        {i === 0
-                          ? "Workspace"
-                          : i === 6
-                            ? "Development"
-                            : "Resources"}
-                      </small>
+                    {(i === 0 || i === 8) && (
+                      <small>{i === 0 ? "Workspace" : "Resources"}</small>
                     )}
                     <button
-                      title={label}
-                      aria-current={page === i ? "page" : undefined}
+                      title={hints[i]}
+                      aria-label={label}
+                      aria-current={active ? "page" : undefined}
                       onClick={() => go(i)}
-                      className={page === i ? "active" : ""}
+                      className={active ? "active" : ""}
                     >
                       <Icon />
                       <span>{label}</span>
@@ -326,15 +369,16 @@ function App() {
                 );
               })}
             </nav>
-            <button
-              className="hemix"
-              onClick={() => ask()}
-              title="Ask HEMIX AI"
-            >
-              <Core />
-              <span>HEMIX AI</span>
-              <AudioLines />
-            </button>
+            {page !== 1 && (
+              <button
+                className="asideUpload solid"
+                title="Analyze my resume"
+                onClick={startUpload}
+              >
+                <Upload />
+                <span>Analyze my resume</span>
+              </button>
+            )}
           </aside>
           <div className="stage">
             <header className="top">
@@ -403,7 +447,7 @@ function App() {
                 {s.profile.name[0]}
               </button>
             </header>
-            <main className="content" key={page}>
+            <main className={"content route" + page} key={page}>
               {temporaryStorage && (
                 <p className="storage-notice" role="status">
                   Temporary storage · A server restart can erase this workspace.{" "}
@@ -412,41 +456,67 @@ function App() {
                   </button>
                 </p>
               )}
-              <div className="between heading">
-                <div>
-                  <div className="eyebrow">
-                    {s.email
-                      ? "Personal workspace"
-                      : v?.name.startsWith("Sample ·")
-                        ? "Guest · Sample data"
-                        : "Guest · Temporary data"}
+              {page !== 1 && page !== 12 && (
+                <div className="between heading">
+                  <div>
+                    <div className="eyebrow">
+                      {s.email
+                        ? "Personal workspace"
+                        : v?.name.startsWith("Sample ·")
+                          ? "Guest · Sample data"
+                          : "Guest · Temporary data"}
+                    </div>
+                    <h1>
+                      {careerPages.includes(page)
+                        ? "Career Intelligence"
+                        : pages[page]}
+                    </h1>
                   </div>
-                  <h1>{pages[page]}</h1>
-                </div>
-                <div className="row">
-                  {page !== 1 && (
-                    <button onClick={startUpload}>
-                      <Upload />
-                      Upload resume
+                  <div className="row">
+                    {page !== 1 && (
+                      <button onClick={startUpload}>
+                        <Upload />
+                        Upload resume
+                      </button>
+                    )}
+                    <button className="solid" onClick={() => ask()}>
+                      <AudioLines />
+                      Ask HEM AI
                     </button>
-                  )}
-                  <button className="solid" onClick={() => ask()}>
-                    <AudioLines />
-                    Ask HEMIX
-                  </button>
+                  </div>
                 </div>
-              </div>
+              )}
+              {careerPages.includes(page) && (
+                <Tabs
+                  items={[
+                    "Skill map",
+                    "Roles",
+                    "Roadmap",
+                    "Interviews",
+                    "Project Proof",
+                    "Toolkit",
+                  ]}
+                  value={careerPages.indexOf(page)}
+                  onChange={(i) => go(careerPages[i])}
+                />
+              )}
+              {error && (
+                <p className="failure" role="alert">
+                  {error} <button onClick={() => setError("")}>Dismiss</button>
+                </p>
+              )}
               <Suspense fallback={<Loader />}>
                 <Component key={v?.id || 0} />
               </Suspense>
             </main>
+            <Signature />
           </div>
         </div>
       )}
       {busy && (
         <div className="loading" role="progressbar" aria-label="Working" />
       )}
-      {modal && modal !== "ai" && (
+      {modal && (
         <Dialog
           title={
             (
@@ -525,13 +595,33 @@ function App() {
                 autoFocus
                 placeholder="Search pages, actions and resume lines"
                 value={query}
-                onChange={(e) => search(e.target.value)}
+                onChange={(e) => {
+                  setSelection(0);
+                  search(e.target.value);
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") suggestions[0]?.action();
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    const n =
+                      (selection +
+                        (e.key === "ArrowDown" ? 1 : -1) +
+                        suggestions.length) %
+                      Math.max(suggestions.length, 1);
+                    setSelection(n);
+                    document
+                      .getElementById("cmd" + n)
+                      ?.scrollIntoView({ block: "nearest" });
+                  }
+                  if (e.key === "Enter") suggestions[selection]?.action();
                 }}
               />
               {suggestions.map((x, i) => (
-                <button key={i} className="list" onClick={x.action}>
+                <button
+                  key={i}
+                  id={"cmd" + i}
+                  className={"list " + (selection === i ? "active" : "")}
+                  onClick={x.action}
+                >
                   {x.name}
                   <ChevronRight />
                 </button>
@@ -563,7 +653,11 @@ function App() {
           {modal === "notifications" &&
             (issues.length ? (
               issues.slice(0, 15).map((x, i) => (
-                <button key={i} className="list" onClick={() => go(1)}>
+                <button
+                  key={i}
+                  className="list"
+                  onClick={() => ctx.inspect(x.line)}
+                >
                   {x.title} {x.line >= 0 ? " · L" + (x.line + 1) : ""}
                   <ChevronRight />
                 </button>
@@ -591,11 +685,6 @@ function App() {
             </>
           )}
         </Dialog>
-      )}
-      {modal === "ai" && (
-        <Suspense fallback={<Loader />}>
-          <Assistant />
-        </Suspense>
       )}
       {toast && (
         <div className="toast" role="status">

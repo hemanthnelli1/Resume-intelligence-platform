@@ -100,8 +100,8 @@ export default function Settings() {
         </Panel>
       </div>
       <div>
-        <Panel title="HEMIX AI · privacy">
-          <p>Hemanth's Extended Machine Intelligence Experience</p>
+        <Panel title="HEM AI · privacy">
+          <p>Your career assistant, inspired by Hemanth Nelli.</p>
           <label>
             <input
               type="checkbox"

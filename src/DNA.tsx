@@ -1,6 +1,7 @@
 import { useMemo, useState, useRef } from "react";
 import { Plus, Minus, Maximize2, Download } from "lucide-react";
 import { Panel, Empty, save, useOS, Go, Tags } from "./core";
+import { Skills } from "./Results";
 const colors = [
   "#9b8aff",
   "#42e8d0",
@@ -14,8 +15,52 @@ const colors = [
   "#e879f9",
 ];
 export default function DNA() {
-  const { v } = useOS();
-  return v ? <Graph /> : <Empty />;
+  const { v, job } = useOS();
+  const [advanced, expand] = useState(false);
+  if (!v) return <Empty />;
+  const skill = v.skills[0]?.name,
+    gap = job?.match?.missing?.[0];
+  return (
+    <>
+      <Skills map />
+      <section className="careerNext">
+        <div>
+          <h2>Where to focus</h2>
+          {job ? (
+            <>
+              <p>{job.name} · These requirements have no direct mention yet.</p>
+              <Tags items={job.match?.missing} tone="warn" />
+            </>
+          ) : (
+            <p>
+              Choose a role to see its requirements alongside your evidence.
+            </p>
+          )}
+          <div className="row">
+            <Go p={4}>Explore roles</Go>
+            <Go p={7}>Plan learning</Go>
+          </div>
+        </div>
+        <div>
+          <h2>Project to try</h2>
+          <p>
+            {skill
+              ? "Build a small, testable example using " +
+                skill +
+                (gap ? " and explore " + gap + " for " + job.name : "") +
+                ". Document one design decision, compare two outcomes and publish a reproducible example."
+              : "Pick a target role and create one example of a typical task."}{" "}
+            Add it only after completing the work.
+          </p>
+          <Go p={5}>Check project evidence</Go>
+        </div>
+      </section>
+      <button aria-expanded={advanced} onClick={() => expand(!advanced)}>
+        {advanced ? "Hide" : "Open"} advanced relationship graph
+      </button>
+      {advanced && <Graph />}
+    </>
+  );
 }
 function Graph() {
   const { v, s, job } = useOS();

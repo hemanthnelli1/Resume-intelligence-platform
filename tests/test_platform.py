@@ -610,3 +610,47 @@ def test_safety_response_and_schema(monkeypatch):
     monkeypatch.setattr(ai, "call", respond)
     with pytest.raises(ai.Unavailable, match="blocked"):
         list(ai.chunks("gemini", "fixture", "hello", True))
+
+
+@pytest.mark.parametrize(
+    "provider,finish,ok",
+    [
+        ("gemini", None, False),
+        ("gemini", "MAX_TOKENS", False),
+        ("gemini", "STOP", True),
+        ("groq", None, False),
+        ("groq", "length", False),
+        ("groq", "stop", True),
+    ],
+)
+def test_only_completed_provider_streams_are_saved(monkeypatch, provider, finish, ok):
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def iter_lines(self, **kwargs):
+            if provider == "groq":
+                yield b'data: {"choices":[{"delta":{"content":"Example"}}]}'
+                end = {"choices": [{"delta": {}, "finish_reason": finish}]}
+            else:
+                yield b'data: {"candidates":[{"content":{"parts":[{"text":"Example"}]}}]}'
+                end = {"candidates": [{"finishReason": finish}]}
+            if finish:
+                yield b"data: " + json.dumps(end).encode()
+                if provider == "groq":
+                    yield b"data: [DONE]"
+
+    monkeypatch.setenv(provider.upper() + "_API_KEY", "fixture")
+    monkeypatch.setattr(ai, "models", lambda *_: ["example", "alternate"])
+    monkeypatch.setattr(ai, "call", lambda *_args, **_kw: Reply())
+    c = login()
+    c.post("/api/profile", json={"external": True})
+    payload = dict(tool="resume", page="HEM AI", question="Review", save=True)
+    rows = events(c.post("/api/ai", json=payload))
+    assert [e["token"] for e in rows if "token" in e] == ["Example"]
+    assert bool(rows[-1].get("done")) is ok
+    assert bool(rows[-1].get("error")) is not ok
+    assert len(c.get("/api/state").json["messages"]) == int(ok)

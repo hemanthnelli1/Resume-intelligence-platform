@@ -288,9 +288,11 @@ export default function Assistant() {
         else set("idle");
       }
     } catch (e: any) {
-      if (live.current && e.name !== "AbortError") {
-        problem(e.message + " Your local analysis is still available.");
+      if (live.current) {
+        show(null);
         edit(q);
+        if (!c.signal.aborted)
+          problem(e.message + " Your local analysis is still available.");
       }
     } finally {
       ctrl.current = null;

@@ -173,11 +173,13 @@ def chunks(p, model, prompt, structured=False):
             body["reasoning_effort"] = "low"
     with call(p, "POST", path, json=body, stream=True) as r:
         usage = 0
+        complete = False
         for line in r.iter_lines(chunk_size=128):
             if not line.startswith(b"data:"):
                 continue
             payload = line[5:].strip()
             if payload == b"[DONE]":
+                complete = complete or p == "groq"
                 break
             item = json.loads(payload)
             if "error" in item:
@@ -210,11 +212,12 @@ def chunks(p, model, prompt, structured=False):
                         "The provider blocked this request. Remove sensitive details and try a different question."
                     )
                 usage = item.get("usageMetadata", {}).get("totalTokenCount", usage)
-                for part in (
-                    (item.get("candidates") or [{}])[0]
-                    .get("content", {})
-                    .get("parts", [])
-                ):
+                candidate = (item.get("candidates") or [{}])[0]
+                reason = candidate.get("finishReason")
+                if reason and reason != "STOP":
+                    raise Unavailable("Reply cut short. Retry with a shorter question.")
+                complete = complete or reason == "STOP"
+                for part in candidate.get("content", {}).get("parts", []):
                     if not part.get("thought") and isinstance(part.get("text"), str):
                         yield part["text"]
             else:
@@ -222,9 +225,18 @@ def chunks(p, model, prompt, structured=False):
                     item.get("x_groq", {}).get("usage", {}).get("total_tokens", usage)
                 )
                 for choice in item["choices"]:
+                    reason = choice.get("finish_reason")
+                    if reason and reason != "stop":
+                        raise Unavailable(
+                            "Reply cut short. Retry with a shorter question."
+                        )
+                    complete = complete or reason == "stop"
                     value = choice["delta"].get("content")
                     if isinstance(value, str):
                         yield value
+        # A clean HTTP disconnect is not proof of a completed SSE generation.
+        if not complete:
+            raise Unavailable("Provider stream ended early. Please retry.")
         if isinstance(usage, int):
             STATS["tokens"] += usage
 

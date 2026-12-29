@@ -290,12 +290,16 @@ test("assistant renders a mocked stream, local preview and print output", async 
   await p.route("**/api/ai", async (route) => {
     const req = route.request().postDataJSON();
     expect(req.context).toBe(true);
-    const answer = "**Fixture answer**";
+    const answer = "**Fixture answer** [Experience L12]";
     messages.push({
       id: messages.length + 1,
       question: req.question,
       answer,
-      data: { sources: [], tool: req.tool },
+      data: {
+        sources: ["Experience L12"],
+        tool: req.tool,
+        version: req.version,
+      },
     });
     await route.fulfill({
       contentType: "text/event-stream",
@@ -316,6 +320,8 @@ test("assistant renders a mocked stream, local preview and print output", async 
   await expect(p.locator(".conversation strong")).toHaveText("Fixture answer");
   await button(p, "Regenerate").click();
   await expect(p.locator(".conversation strong")).toHaveCount(2);
+  await p.locator(".spokenSource").last().click();
+  await expect(p.locator(".paper .picked")).toContainText("300 requests");
   await nav(p, 9);
   await p.emulateMedia({ media: "print" });
   await expect(p.locator(".paper")).toBeVisible();

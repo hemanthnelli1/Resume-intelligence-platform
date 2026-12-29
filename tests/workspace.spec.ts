@@ -10,6 +10,7 @@ const nav = async (p: Page, i: number) => {
 };
 const shot = async (p: Page, name: string) => {
   await p.evaluate(() => document.fonts.ready);
+  if (test.info().project.name === "render") return;
   await p.screenshot({
     path: "screenshots/nexhem-" + name + ".png",
     animations: "disabled",
@@ -21,7 +22,21 @@ test.beforeEach(async ({ page: p }) => {
   });
   await p.goto("/");
 });
-test("preview, graph, all pages and responsive themes", async ({ page: p }) => {
+test.afterEach(async ({ page: p }, info) => {
+  if (info.project.name !== "render") return;
+  const session = await (await p.request.get("/api/bootstrap")).json();
+  if (session.signed) {
+    const res = await p.request.post("/api/logout", {
+      headers: { "X-CSRF": session.csrf },
+      data: {},
+    });
+    expect(res.ok()).toBe(true);
+  }
+  expect(session.temporaryStorage).toBe(false);
+});
+test("preview, graph, all pages and responsive themes @public-demo", async ({
+  page: p,
+}) => {
   const errors: string[] = [];
   p.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());

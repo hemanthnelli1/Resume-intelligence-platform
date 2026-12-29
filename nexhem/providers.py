@@ -42,12 +42,17 @@ def config(p):
 def status():
     names = providers()
     p = names[0] if names else ""
+    discovered = CACHE.get(p, (0, []))[1]
+    automatic_fallback = (
+        discovered[1] if not config(p) and len(discovered) > 1 else None
+    )
     return {
         **STATS,
         "provider": p or "None",
         "model": config(p)
         or (CACHE.get(p, (0, ["Discover automatically"]))[1][0] if p else "None"),
         "fallback": os.getenv("FALLBACK_MODEL")
+        or automatic_fallback
         or (names[1] if len(names) > 1 else "Local analysis"),
         "state": "Local only"
         if not names or STATS["error"]
@@ -108,21 +113,29 @@ def models(p, refresh=False):
         if re.fullmatch(r"[\w./-]+", n)
         and ".." not in n
         and not re.search(
-            "tts|image|audio|whisper|vision|guard|embed|transcribe|robotics|omni|tool-use",
+            "tts|image|audio|whisper|vision|guard|embed|transcribe|robotics|omni|tool-use|compound|moderation|speech",
             n,
             re.I,
         )
     ]
     if not names:
         raise Unavailable("No text models available.")
-    names.sort(
-        key=lambda n: (
-            "preview" in n or "experimental" in n,
-            not ("flash-lite-latest" in n or "instant" in n),
-            not ("flash" in n or "llama" in n),
-            n,
-        )
+    # A specialized model can sort first alphabetically even when a general
+    # instruction-following model is available for the account.
+    preferred = (
+        ("flash-lite-latest", "flash-lite", "flash", "pro")
+        if p == "gemini"
+        else ("gpt-oss-20b", "gpt-oss-120b", "instant", "llama", "qwen", "instruct")
     )
+
+    def priority(name):
+        key = name.lower()
+        rank = next(
+            (i for i, part in enumerate(preferred) if part in key), len(preferred)
+        )
+        return ("preview" in key or "experimental" in key, rank, key)
+
+    names.sort(key=priority)
     CACHE[p] = (time.monotonic() + 600, names)
     return names
 
@@ -147,6 +160,8 @@ def chunks(p, model, prompt):
             "max_tokens": 1200,
             "temperature": 0.25,
         }
+        if model.startswith("openai/gpt-oss-"):
+            body["reasoning_effort"] = "low"
     with call(p, "POST", path, json=body, stream=True) as r:
         usage = 0
         for line in r.iter_lines(chunk_size=128):
@@ -200,9 +215,10 @@ def stream(prompt, refresh=False):
                 else "Could not validate provider models."
             )
             continue
-        for model in dict.fromkeys(
-            [config(p) or available[0], os.getenv("FALLBACK_MODEL") if not i else None]
-        ):
+        fallback = os.getenv("FALLBACK_MODEL") if not i else None
+        if not fallback and not config(p) and len(available) > 1:
+            fallback = available[1]
+        for model in dict.fromkeys([config(p) or available[0], fallback]):
             if not model:
                 continue
             if model not in available:
@@ -240,6 +256,8 @@ def stream(prompt, refresh=False):
                 if sent:
                     STATS.update(error=reason)
                     raise Unavailable(reason)
+                if "quota limit" in reason or "access denied" in reason:
+                    break
     STATS.update(error=reason)
     logging.warning(json.dumps({"event": "provider_unavailable", "reason": reason}))
     raise Unavailable(reason)

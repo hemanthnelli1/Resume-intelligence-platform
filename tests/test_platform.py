@@ -372,3 +372,87 @@ def test_groq_stream_response(monkeypatch):
 
     monkeypatch.setattr(ai, "call", lambda *_args, **_kw: Reply())
     assert list(ai.chunks("groq", "test", "prompt")) == ["hello"]
+
+
+def test_groq_prefers_general_text_and_tries_available_alternate(monkeypatch):
+    class Models:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def json(self):
+            return {
+                "data": [
+                    {"id": name}
+                    for name in (
+                        "allam-2-7b",
+                        "openai/gpt-oss-120b",
+                        "groq/compound",
+                        "openai/gpt-oss-20b",
+                        "openai/gpt-oss-safeguard-20b",
+                    )
+                ]
+            }
+
+    attempts = []
+
+    def generate(p, name, prompt):
+        attempts.append(name)
+        if len(attempts) == 1:
+            raise ai.Unavailable("Model or endpoint unavailable for this account.")
+        yield "ok"
+
+    monkeypatch.setenv("GROQ_API_KEY", "fixture")
+    monkeypatch.setattr(ai, "call", lambda *_args, **_kw: Models())
+    monkeypatch.setattr(ai, "chunks", generate)
+    assert list(ai.stream("hello")) == ["ok"]
+    assert attempts == ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+    assert ai.status()["fallback"] == attempts[1]
+
+
+def test_limited_github_reports_partial_evidence(monkeypatch):
+    calls = []
+
+    class Reply:
+        def __init__(self, url):
+            self.headers = {"X-RateLimit-Remaining": "0"}
+            self.status_code = (
+                403
+                if "api.github.com" in url
+                else 200
+                if url.endswith("README.md")
+                else 404
+            )
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def iter_content(self, size):
+            yield b"We use Python."
+
+    def respond(url, **opts):
+        assert not opts["allow_redirects"]
+        if "raw.githubusercontent.com" in url:
+            assert "headers" not in opts
+        calls.append(url)
+        return Reply(url)
+
+    monkeypatch.setenv("GITHUB_TOKEN", "test")
+    monkeypatch.setattr(proof, "api_reset", 0)
+    monkeypatch.setattr(proof, "cache", {})
+    monkeypatch.setattr(proof.requests, "get", respond)
+    report = proof.inspect("sample/example", "Python Java")
+    assert report["truncated"] and not report["activity"]
+    assert report["verdicts"] == {
+        "Python": "Partially supported",
+        "Java": "Insufficient information",
+    }
+    assert proof.inspect("sample/example", "SQL")["verdicts"] == {
+        "SQL": "Insufficient information"
+    }
+    assert len(calls) == 5

@@ -18,7 +18,7 @@ The free web service can sleep when idle. Neon compute can also suspend when idl
 
 1. Test new changes on an isolated local database with the CI commands below. Preserve the previous revision and back up production data before schema changes.
 2. Configure [optional provider settings](AI_INTEGRATION.md) in the host environment. Docker includes pinned English OCR data. The native service fetches and verifies the same file on the first scanned page when `TESSDATA_PREFIX` is absent. Resume contents stay on the server during OCR. MiniLM weights are excluded from the lean deployment.
-3. Check the GitHub Actions run and Render deploy after merging to `main`. Render deploys automatically. Check `/health` and ensure `/ready` returns the first 12 characters of the new commit. Run `python tests/smoke.py --render` to exercise the public site with synthetic guest data. Confirm temporary storage is false.
+3. Check the GitHub Actions run and Render deploy after merging to `main`. Render deploys automatically. Check `/health` and ensure `/ready` returns the first 12 characters of the new commit. Run `python tests/smoke.py --render` and `npm run test:render` to exercise document processing and tour the public site with synthetic guest data. Confirm temporary storage is false.
 4. Check signup, logout, login, document upload, comparison, account isolation, AI consent, export and deletion. Review JSON logs for failures. Roll back to the last working revision if needed. Restore data independently only when required.
 
 ## Data migration

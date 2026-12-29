@@ -6,6 +6,7 @@
     "build": "tsc --noEmit && vite build",
     "dev": "vite",
     "test": "playwright test",
+    "test:render": "playwright test --config playwright.render.config.ts",
     "format": "prettier --write src tests/*.ts"
   },
   "dependencies": {

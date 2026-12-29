@@ -32,6 +32,10 @@ const tools = {
 };
 const prompts = [
   [
+    "general",
+    "Which roles fit my resume, and what evidence should I highlight?",
+  ],
+  [
     "resume",
     "Why did I receive this ATS score? Explain my biggest weakness with evidence.",
   ],
@@ -242,12 +246,16 @@ export default function Assistant() {
   const instruction =
     interim ||
     {
-      idle: "Speak naturally. Pause to send your question.",
+      idle: enabled
+        ? "Ask a question out loud. Pause for a reply."
+        : "Enable external AI to start a conversation.",
       requesting: "Allow microphone access to begin.",
       listening: "I’m listening. Pause to send.",
       transcribing: "Turning your voice into text…",
       thinking: "Preparing your answer…",
-      speaking: "Speaking · tap the microphone to interrupt",
+      speaking: active
+        ? "Speaking · talk over me to interrupt"
+        : "Playing through your speakers",
       interrupted: "Switching back to you…",
       error: "Voice paused. You can start again.",
     }[phase];
@@ -266,7 +274,7 @@ export default function Assistant() {
               <i />
             </span>
           </h1>
-          <small>Career assistant · Inspired by Hemanth Nelli</small>
+          <small>Your career coach · Talk hands-free or type a question</small>
         </div>
         <button onClick={() => expand(!full)}>
           {full ? <Minimize /> : <Maximize />}
@@ -341,47 +349,137 @@ export default function Assistant() {
           </div>
           {!active && (
             <>
-              <div className="voiceChoices">
-                {call.groqAvailable && (
-                  <select
-                    aria-label="Speech input"
-                    value={call.mode}
-                    onChange={(e) => call.selectMode(e.target.value)}
-                  >
-                    <option value="groq">Groq Whisper</option>
-                    <option value="browser" disabled={!call.browserAvailable}>
-                      Browser speech
-                    </option>
-                  </select>
-                )}
-                <select
-                  aria-label="Voice"
-                  value={voice}
-                  onChange={(e) => choose(e.target.value)}
-                  disabled={!synth}
+              <div className="soundTools">
+                <button
+                  className="link"
+                  disabled={!synth || pending || phase === "speaking"}
+                  onClick={call.testSpeaker}
                 >
-                  <option value="">System voice</option>
-                  {voices.map((v, i) => (
-                    <option key={i} value={v.voiceURI}>
-                      {v.name} · {v.lang}
-                    </option>
-                  ))}
-                </select>
+                  <Volume2 /> Test speaker
+                </button>
+                <details
+                  onToggle={(e) => {
+                    if (e.currentTarget.open) call.refreshDevices();
+                  }}
+                >
+                  <summary>Voice settings</summary>
+                  <div className="voiceChoices">
+                    <label>
+                      Spoken language
+                      <select
+                        aria-label="Spoken language"
+                        value={call.language}
+                        onChange={(e) => call.setLanguage(e.target.value)}
+                      >
+                        <option value="en">English</option>
+                        <option value="auto">
+                          {call.mode === "groq"
+                            ? "Auto-detect"
+                            : "Browser language"}
+                        </option>
+                        <option value="hi">Hindi</option>
+                        <option value="te">Telugu</option>
+                        <option value="ta">Tamil</option>
+                      </select>
+                    </label>
+                    {call.mode === "groq" && (
+                      <label>
+                        Microphone
+                        <select
+                          aria-label="Microphone"
+                          value={call.device}
+                          onChange={(e) => call.setDevice(e.target.value)}
+                        >
+                          <option value="">System default</option>
+                          {call.devices
+                            .filter((d) => d.deviceId !== "default")
+                            .map((d, i) => (
+                              <option value={d.deviceId} key={d.deviceId}>
+                                {d.label || "Microphone " + (i + 1)}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    )}
+                    {call.groqAvailable && (
+                      <label>
+                        Speech input
+                        <select
+                          aria-label="Speech input"
+                          value={call.mode}
+                          onChange={(e) => call.selectMode(e.target.value)}
+                        >
+                          <option value="groq">Groq Whisper</option>
+                          <option
+                            value="browser"
+                            disabled={!call.browserAvailable}
+                          >
+                            Browser speech
+                          </option>
+                        </select>
+                      </label>
+                    )}
+                    <label>
+                      Reply voice
+                      <select
+                        aria-label="Voice"
+                        value={voice}
+                        onChange={(e) => choose(e.target.value)}
+                        disabled={!synth}
+                      >
+                        <option value="">System voice</option>
+                        {voices.map((v, i) => (
+                          <option key={i} value={v.voiceURI}>
+                            {v.name} · {v.lang}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {call.mode === "groq" && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={call.soft}
+                          onChange={(e) => call.setSoft(e.target.checked)}
+                        />
+                        Quieter voice
+                      </label>
+                    )}
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={call.patient}
+                        onChange={(e) => call.setPatient(e.target.checked)}
+                      />
+                      Longer pauses
+                    </label>
+                  </div>
+                </details>
               </div>
               <small>
                 {call.mode === "groq"
                   ? "Voice sends short recordings to Groq for transcription."
                   : "Your browser may send speech to its recognition service."}{" "}
-                HEM AI answers aloud and listens again until you end the call.
-                Follow-ups use the last two turns.
+                Speak to interrupt. Say “end call” or press Esc to stop.
               </small>
             </>
           )}
           {active && (
-            <small>
-              Hands-free · Microphone pauses during replies. Escape ends the
-              call.
-            </small>
+            <>
+              <label className="micMeter">
+                Mic level{" "}
+                <meter
+                  aria-label="Mic level"
+                  min="0"
+                  max="100"
+                  value={call.level}
+                />
+              </label>
+              <small>
+                Speak to interrupt. Say “end call” or press Esc to stop. If you
+                hear an echo, try headphones.
+              </small>
+            </>
           )}
           {error && (
             <p role="alert" className="failure">

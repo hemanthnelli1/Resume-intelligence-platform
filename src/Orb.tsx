@@ -36,7 +36,7 @@ export default function Orb({
           : 0;
     const speed = phase === "thinking" ? 1.45 : 0.3,
       dark = phase === "error",
-      tone = dark ? "191,82,91" : "82,163,156";
+      tone = dark ? "191,82,91" : "206,152,144";
     const small = w < 490 || (navigator.hardwareConcurrency || 4) < 4;
     const x = w / 2,
       y = h / 2,
@@ -77,11 +77,11 @@ export default function Orb({
         c.fillRect(sign * i, -extent, 1.6, 2 * extent);
     }
     radial(R, [
-      [0, "#031322"],
-      [0.55, "#042234"],
-      [0.84, "#0a303b"],
+      [0, "#16141d"],
+      [0.55, "#31222d"],
+      [0.84, "#51343f"],
       [0.99, "rgba(" + tone + ",.56)"],
-      [1, "#a6d4d3"],
+      [1, "#ecd0bf"],
     ]);
     c.globalCompositeOperation = "lighter";
     // Rotating 3D surface; the projected curves brighten toward the silhouette.
@@ -134,7 +134,7 @@ export default function Orb({
           ? "rgba(174,69,80,.68)"
           : k % 3
             ? "rgba(" + tone + ",.4)"
-            : "rgba(122,174,197,.39)";
+            : "rgba(165,158,175,.39)";
       c.lineWidth = k % 3 ? 0.7 : 1.25;
       c.stroke();
     }

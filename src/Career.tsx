@@ -209,8 +209,10 @@ function Jobs() {
   );
 }
 function Multiverse() {
-  const { s, v, job, run, busy } = useOS();
-  const [role, select] = useState("Backend Engineer"),
+  const { s, v, job, run, busy, selectedRole } = useOS();
+  const [role, select] = useState(
+      selectedRole || v?.recommendations?.[0]?.role || "Backend Engineer",
+    ),
     [custom, name] = useState(""),
     [body, text] = useState(""),
     [extra, edit] = useState(""),
@@ -243,18 +245,18 @@ function Multiverse() {
             });
           }}
         >
-          <div className="row">
-            {[...roles, "Custom"].map((r) => (
-              <button
-                type="button"
-                key={r}
-                className={r === role ? "active" : ""}
-                onClick={() => select(r)}
-              >
-                {r}
-              </button>
-            ))}
-          </div>
+          <label>
+            Choose a role or add your own job description
+            <select
+              aria-label="Role to explore"
+              value={role}
+              onChange={(e) => select(e.target.value)}
+            >
+              {[...roles, "Custom"].map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </select>
+          </label>
           {role === "Custom" ? (
             <>
               <input
@@ -287,8 +289,7 @@ function Multiverse() {
             <p>Example skill profile · {s.roles[role]}</p>
           )}
           <label>
-            What if I learned a skill, built a project or earned a
-            certification?
+            Skills you plan to learn (optional)
             <input
               value={extra}
               maxLength={1000}
@@ -300,9 +301,8 @@ function Multiverse() {
             Run simulation <ArrowRight />
           </button>
           <small>
-            Only named technologies affect the estimate. Required matches carry
-            twice the weight of preferred ones. Compare multiple paths in this
-            view.
+            See which skills you already mention and how learning new ones could
+            change your match. This won’t edit your resume.
           </small>
         </form>
       </Panel>

@@ -1,3 +1,4 @@
 dist/** linguist-generated=true -text -whitespace
 public/mark.svg text eol=lf
 index.html text eol=lf
+src/voice-frame.js text eol=lf

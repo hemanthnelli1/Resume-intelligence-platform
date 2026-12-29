@@ -1,6 +1,6 @@
 # NEXHEM redesign review
 
-**Voice and visual update** · The subsequent release added hands-free voice calls, normalized citations, a quieter burgundy and teal palette, and four official free Aceternity UI components. This supersedes the initial color, speech and component decisions recorded below. See [the current voice guide](AI_INTEGRATION.md).
+**Voice and visual update** · The subsequent release added hands-free voice calls, normalized citations, a continuously moving dark background, resume-backed role suggestions, automatic voice interruption, a compact creator credit, muted red accents, and four official free Aceternity UI components. This supersedes the initial color, speech and component decisions recorded below. See [the current voice guide](AI_INTEGRATION.md).
 
 The checklist follows the 29 sections of the redesign brief. Line ranges refer to the supplied 900-line document, including blank separators. A checked heading means the section has been reviewed. The entries distinguish implementation, tests, design choices, release steps and remaining limits. See the [test report](TEST_REPORT.md) for executed checks.
 
@@ -34,7 +34,7 @@ The previous live version was [9e2afdc](https://github.com/hemanthnelli1/Resume-
 
 - [x] **4. Visual identity**
   - **110–125 · Implemented** · [Color](src/styles.css) — Applied the seven supplied dark tokens and alternate light variables across the shell and workspaces.
-  - **126–134 · Choice** · [Type](src/design.css) — Self-hosted Space Grotesk headings and Manrope body text. JetBrains Mono distinguishes short technical labels. Omitted additional display families.
+  - **126–134 · Choice** · [Type](src/design.css) — Self-hosted DM Sans headings and Inter body text. JetBrains Mono distinguishes short technical labels. Omitted additional display families.
   - **135–150 · Review** · [Hierarchy](screenshots/nexhem-overview.png) — Large type, fine dividers, evidence rows and purposeful charts keep focus on the current decision. Limited glow to interaction cues and the voice visualization.
 
 - [x] **5. Component selection**

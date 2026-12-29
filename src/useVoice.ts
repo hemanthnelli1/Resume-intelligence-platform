@@ -1,3 +1,4 @@
+import { capture, likelyEcho } from "./capture";
 import { useEffect, useRef, useState } from "react";
 import { request } from "./core";
 import type { AudioFeed } from "./Orb";
@@ -5,12 +6,11 @@ import type { AudioFeed } from "./Orb";
 const Speech =
   (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 const synth = window.speechSynthesis;
-const mime = [
-  "audio/webm;codecs=opus",
-  "audio/mp4",
-  "audio/ogg;codecs=opus",
-].find((type) => window.MediaRecorder?.isTypeSupported(type));
-
+const canCapture = !!(
+  window.AudioContext &&
+  window.AudioWorkletNode &&
+  window.WebAssembly
+);
 export function spokenText(answer: string, sources: string[]) {
   return answer
     .replace(/\[([^\]\n]+)\]/g, (all, label) =>
@@ -42,9 +42,37 @@ export function useVoice(groq: boolean, respond: Turn) {
     [interim, caption] = useState(""),
     [voices, list] = useState<SpeechSynthesisVoice[]>([]),
     [voice, choose] = useState(""),
-    [mode, selectMode] = useState(
-      groq && mime && window.AudioContext ? "groq" : "browser",
-    );
+    [mode, selectMode] = useState(groq && canCapture ? "groq" : "browser");
+  const [language, setLanguage] = useState("en"),
+    [device, setDevice] = useState(""),
+    [devices, setDevices] = useState<MediaDeviceInfo[]>([]),
+    [level, setLevel] = useState(0),
+    [soft, setSoft] = useState(false),
+    [patient, setPatient] = useState(false);
+  const state = useRef<Phase>("idle"),
+    session = useRef(0),
+    inactivity = useRef(0),
+    output = useRef(""),
+    tail = useRef(0),
+    interrupted = useRef(false);
+  function move(p: Phase) {
+    state.current = p;
+    setPhase(p);
+    clearTimeout(inactivity.current);
+    if (p === "listening")
+      inactivity.current = window.setTimeout(
+        () => end("Call ended after 90 seconds of silence."),
+        90000,
+      );
+  }
+  function refreshDevices() {
+    navigator.mediaDevices
+      ?.enumerateDevices?.()
+      .then((d) =>
+        setDevices(d.filter((i) => i.kind === "audioinput" && i.deviceId)),
+      )
+      .catch(() => {});
+  }
   const feed = useRef<AudioFeed | null>(null),
     epoch = useRef(0),
     connected = useRef(false),
@@ -52,16 +80,34 @@ export function useVoice(groq: boolean, respond: Turn) {
     speech = useRef<SpeechSynthesisUtterance | null>(null),
     http = useRef<AbortController | null>(null),
     timer = useRef<number>(0),
-    latest = useRef({ mode, voice, voices, respond, muted });
-  latest.current = { mode, voice, voices, respond, muted };
+    latest = useRef({
+      mode,
+      voice,
+      voices,
+      respond,
+      muted,
+      language,
+      device,
+      soft,
+      patient,
+    });
+  latest.current = {
+    mode,
+    voice,
+    voices,
+    respond,
+    muted,
+    language,
+    device,
+    soft,
+    patient,
+  };
 
   // Every turn has its own generation. Late mic permission, recognizer callbacks,
   // fetches and playback completions may never reopen a stopped call.
   function reset() {
     ++epoch.current;
     clearTimeout(timer.current);
-    cancelInput.current();
-    cancelInput.current = () => {};
     http.current?.abort();
     http.current = null;
     if (speech.current) {
@@ -71,12 +117,20 @@ export function useVoice(groq: boolean, respond: Turn) {
     caption("");
     return epoch.current;
   }
-  function end(message = "") {
+  function disconnect() {
+    session.current++;
     connected.current = false;
-    setActive(false);
+    clearTimeout(inactivity.current);
+    cancelInput.current();
+    cancelInput.current = () => {};
     reset();
+  }
+  function end(message = "") {
+    disconnect();
+    setLevel(0);
+    setActive(false);
     fail(message);
-    setPhase(message ? "error" : "idle");
+    move(message ? "error" : "idle");
   }
   function play(text: string) {
     const id = reset();
@@ -85,6 +139,7 @@ export function useVoice(groq: boolean, respond: Turn) {
       return end(
         "Speech output is unavailable. Use the transcript or try Chrome or Edge.",
       );
+    output.current = text;
     const segments = text.match(/.{1,190}(?:[.?!,]\s+|\s+|$)|.{1,190}/g) || [];
     if (!segments.length)
       return end("No spoken answer was returned. Please retry.");
@@ -93,12 +148,8 @@ export function useVoice(groq: boolean, respond: Turn) {
       clearTimeout(timer.current);
       if (!segments.length) {
         speech.current = null;
-        if (connected.current && !document.hidden) {
-          // Let the speaker tail decay before opening the microphone.
-          timer.current = window.setTimeout(() => {
-            if (epoch.current === id) void listen(false);
-          }, 350);
-        } else setPhase("idle");
+        tail.current = performance.now() + 500;
+        move(connected.current ? "listening" : "idle");
         return;
       }
       const line = new SpeechSynthesisUtterance(segments.shift()!);
@@ -106,7 +157,16 @@ export function useVoice(groq: boolean, respond: Turn) {
       line.voice =
         latest.current.voices.find(
           (v) => v.voiceURI === latest.current.voice,
-        ) || null;
+        ) ||
+        latest.current.voices.find(
+          (v) =>
+            v.lang === navigator.language &&
+            v.lang.startsWith(latest.current.language),
+        ) ||
+        latest.current.voices.find((v) =>
+          v.lang.startsWith(latest.current.language + "-"),
+        ) ||
+        null;
       if (line.voice) line.lang = line.voice.lang;
       const playbackError = () => {
         if (epoch.current === id && speech.current === line)
@@ -118,7 +178,7 @@ export function useVoice(groq: boolean, respond: Turn) {
         if (epoch.current !== id || speech.current !== line) return;
         clearTimeout(timer.current);
         timer.current = window.setTimeout(playbackError, 45000);
-        setPhase("speaking");
+        move("speaking");
       };
       line.onerror = playbackError;
       line.onend = () => {
@@ -138,14 +198,14 @@ export function useVoice(groq: boolean, respond: Turn) {
     if (!q.trim() || (call && !connected.current)) return;
     const id = reset();
     fail("");
-    setPhase("thinking");
+    move("thinking");
     const c = (http.current = new AbortController());
     try {
       const reply = await latest.current.respond(q.trim(), call, c.signal);
       if (id !== epoch.current || c.signal.aborted) return;
       http.current = null;
       if (call || !latest.current.muted) play(reply);
-      else setPhase("idle");
+      else move("idle");
     } catch (e: any) {
       if (id === epoch.current)
         end(
@@ -157,88 +217,98 @@ export function useVoice(groq: boolean, respond: Turn) {
   async function upload(blob: Blob) {
     const id = reset();
     const c = (http.current = new AbortController());
-    setPhase("transcribing");
+    move("transcribing");
     try {
       const response = await request("ai/transcribe", undefined, {
         method: "POST",
         body: blob,
-        headers: { "Content-Type": blob.type },
+        headers: {
+          "Content-Type": blob.type,
+          "X-Speech-Language": latest.current.language,
+        },
         signal: AbortSignal.any([c.signal, AbortSignal.timeout(30000)]),
       });
       const { text } = await response.json();
       if (id !== epoch.current) return;
-      if (!text?.trim())
-        return end(
-          "No clear speech detected. Start again and try a shorter question.",
-        );
-      void send(text, true);
+      if (
+        !text?.trim() ||
+        (interrupted.current && likelyEcho(text, output.current))
+      )
+        return retry();
+      commit(text);
     } catch (e: any) {
-      if (id === epoch.current)
-        end(
-          e.message || "Could not transcribe audio. Retry with browser speech.",
-        );
+      if (id !== epoch.current) return;
+      if (/no clear speech/i.test(e.message)) return retry();
+      end(
+        e.message ||
+          "Could not transcribe audio. Try browser speech in Voice settings.",
+      );
     }
   }
-  async function listen(interrupt: boolean) {
-    const id = reset();
-    fail("");
-    const valid = () => epoch.current === id && connected.current;
-    const reject = (message: string) => {
+  function retry() {
+    move("listening");
+    caption("I couldn’t make that out. Please say it again.");
+  }
+  function commit(text: string) {
+    if (
+      /^(?:end (?:the )?call|stop listening|hang up)[.!\s]*$/i.test(text.trim())
+    )
+      return end();
+    void send(text.slice(0, 6000), true);
+  }
+  function interrupt() {
+    interrupted.current =
+      state.current === "speaking" || performance.now() < tail.current;
+    reset();
+    move("listening");
+  }
+  async function listen() {
+    reset();
+    const id = ++session.current;
+    const valid = () => id === session.current && connected.current;
+    function reject(message: string) {
       if (valid()) end(message);
-    };
-    const service = latest.current.mode === "groq";
+    }
+    const { mode, language, soft, patient, device } = latest.current;
+    const service = mode === "groq";
     if (!synth || !window.SpeechSynthesisUtterance)
-      return end(
-        "Your browser cannot speak replies. Try Chrome or Edge or type your question.",
-      );
+      return reject("Speech output unavailable. Try Chrome or Edge.");
     if (!navigator.mediaDevices?.getUserMedia || (!service && !Speech))
-      return end(
-        "Speech recognition unavailable. Try another input service or type your question.",
-      );
-    setPhase(interrupt ? "interrupted" : "requesting");
+      return reject("Speech input unavailable. Try Chrome or Edge.");
+    move("requesting");
+    output.current = "";
+    tail.current = 0;
     try {
-      const input = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
+          channelCount: 1,
+          ...(service && device ? { deviceId: { exact: device } } : {}),
         },
       });
+      const release = () => stream.getTracks().forEach((t) => t.stop());
       if (!valid()) {
-        input.getTracks().forEach((t) => t.stop());
+        release();
         return;
       }
-      let ac: AudioContext | undefined,
-        recognition: any,
-        recorder: MediaRecorder | undefined,
-        watch = 0,
-        finish = 0;
-      const close = () => {
-        clearInterval(watch);
-        clearTimeout(finish);
-        if (recognition) {
-          recognition.onresult = recognition.onerror = recognition.onend = null;
-          try {
-            recognition.abort();
-          } catch {}
-        }
-        if (recorder) {
-          recorder.ondataavailable = recorder.onstop = recorder.onerror = null;
-          if (recorder.state !== "inactive") recorder.stop();
-        }
-        input.getTracks().forEach((t) => t.stop());
+      refreshDevices();
+      let ac: AudioContext | undefined, cleanup: (() => void) | undefined;
+      cancelInput.current = () => {
+        cleanup?.();
+        release();
         feed.current = null;
         ac?.close().catch(() => {});
       };
-      cancelInput.current = close;
-      input.getAudioTracks()[0].onended = () =>
+      stream.getAudioTracks()[0].onended = () =>
         reject("Microphone disconnected. Reconnect it and try again.");
       if (window.AudioContext) {
         ac = new AudioContext();
         const node = ac.createAnalyser();
         node.fftSize = 2048;
-        node.smoothingTimeConstant = 0.7;
-        ac.createMediaStreamSource(input).connect(node);
+        const source = ac.createMediaStreamSource(stream);
+        source.connect(node);
         feed.current = {
           node,
           samples: new Float32Array(node.fftSize),
@@ -246,118 +316,156 @@ export function useVoice(groq: boolean, respond: Turn) {
         };
         await ac.resume();
         if (!valid()) return;
+        if (service) {
+          try {
+            cleanup = await capture(ac, source, {
+              valid,
+              phase: () => state.current,
+              soft,
+              patient,
+              detect: () => {
+                interrupt();
+                caption("I hear you. Pause to send.");
+              },
+              finish: (clip) => void upload(clip),
+              meter: (value) =>
+                setLevel(Math.min(100, Math.round(270 * Math.sqrt(value)))),
+              error: () =>
+                reject(
+                  "Audio processing stopped. Try browser speech in Voice settings.",
+                ),
+            });
+            if (!valid()) return;
+            move("listening");
+          } catch {
+            reject(
+              "Could not start audio processing. Select browser speech in Voice settings.",
+            );
+          }
+          return;
+        }
       }
-      setPhase("listening");
-      if (service) {
-        const analyser = feed.current;
-        if (!mime || !analyser)
-          return reject("Select browser speech on this device.");
-        const parts: Blob[] = [];
-        const record = (recorder = new MediaRecorder(input, {
-          mimeType: mime,
-          audioBitsPerSecond: 48000,
-        }));
-        record.ondataavailable = (e) => {
-          if (valid() && e.data.size) parts.push(e.data);
-        };
-        record.onerror = () =>
-          reject("Recording stopped unexpectedly. Try another input service.");
-        record.onstop = () => {
-          if (valid()) void upload(new Blob(parts, { type: mime }));
-        };
-        record.start(400);
-        const start = performance.now();
-        let lastSound = start,
-          loud = 0,
-          heard = false,
-          noise = 0.002;
-        watch = window.setInterval(() => {
-          if (!valid()) return;
-          const now = performance.now();
+      // Native Web Speech returns cumulative results. Keep only segments after
+      // the previous question, including corrections to interim transcripts.
+      let r: any,
+        finish = 0,
+        restart = 0,
+        meter = 0;
+      cleanup = () => {
+        clearTimeout(finish);
+        clearTimeout(restart);
+        clearInterval(meter);
+        if (r) {
+          r.onresult = r.onerror = r.onend = null;
+          try {
+            r.abort();
+          } catch {}
+        }
+      };
+      const analyser = feed.current;
+      if (analyser)
+        meter = window.setInterval(() => {
           analyser.node.getFloatTimeDomainData(analyser.samples);
           let energy = 0;
           for (const x of analyser.samples) energy += x * x;
-          const level = Math.sqrt(energy / analyser.samples.length);
-          const audible = level > Math.max(0.012, Math.min(0.065, noise * 3.2));
-          if (audible) {
-            loud++;
-            lastSound = now;
-            if (loud >= 4 && !heard) {
-              heard = true;
-              caption("Listening · pause to send");
-            }
-          } else {
-            noise = noise * 0.94 + level * 0.06;
-            if (!heard) loud = Math.max(0, loud - 1);
-          }
-          if (!heard && now - start > 14000)
-            return reject(
-              "No speech detected. Check your microphone and start again.",
-            );
-          if (heard && (now - lastSound > 1050 || now - start > 29800)) {
-            clearInterval(watch);
-            record.stop();
-          }
-        }, 45);
-        return;
-      }
-      // Browser results are cumulative. Replace revisions, never append the
-      // same final segment twice or merge it with a user's unsent typed draft.
-      const r = (recognition = new Speech());
-      r.continuous = true;
-      r.interimResults = true;
-      r.lang = navigator.language || "en-US";
-      let final = "",
-        sent = false;
-      const commit = () => {
-        if (!valid() || sent || !final.trim()) return;
-        sent = true;
-        void send(final.slice(0, 6000), true);
-      };
-      r.onresult = (e: any) => {
+          setLevel(
+            Math.min(
+              100,
+              Math.round(
+                270 * Math.pow(energy / analyser.samples.length, 0.25),
+              ),
+            ),
+          );
+        }, 100);
+      function recognize() {
         if (!valid()) return;
-        clearTimeout(finish);
-        const results = Array.from(e.results) as any[];
-        const pieces = (rows: any[]) =>
-          rows
+        let offset = 0,
+          text = "",
+          count = 0;
+        const rec = (r = new Speech());
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.lang =
+          language === "auto"
+            ? navigator.language
+            : language === "en" && navigator.language.startsWith("en")
+              ? navigator.language
+              : { en: "en-US", hi: "hi-IN", te: "te-IN", ta: "ta-IN" }[
+                  language
+                ] || language;
+        function submit() {
+          if (!valid() || rec !== r || !text || state.current !== "listening")
+            return;
+          offset = count;
+          const final = text;
+          text = "";
+          commit(final);
+        }
+        rec.onresult = (e: any) => {
+          if (!valid() || rec !== r) return;
+          clearTimeout(finish);
+          count = e.results.length;
+          const results = Array.from(e.results).slice(offset) as any[];
+          const phrase = results
             .map((x) => x[0].transcript.trim())
             .join(" ")
             .trim();
-        final = pieces(results.filter((x) => x.isFinal));
-        caption(pieces(results));
-        if (final && results.every((x) => x.isFinal))
-          finish = window.setTimeout(commit, 650);
-      };
-      r.onerror = (e: any) => {
-        if (e.error === "no-speech" && final) return commit();
-        reject(
-          e.error === "network"
-            ? "Browser recognition is offline. Choose Groq speech if available or type instead."
-            : "Speech recognition stopped. Check microphone permissions or try a different input.",
-        );
-      };
-      r.onend = () => {
-        if (final) commit();
-        else reject("No complete question was heard. Start voice again.");
-      };
-      timer.current = window.setTimeout(
-        () =>
-          final ? commit() : reject("Voice timed out. Try a shorter question."),
-        35000,
-      );
-      r.start();
+          const playing = state.current === "speaking";
+          if (
+            !phrase ||
+            (!playing && state.current !== "listening") ||
+            ((playing || performance.now() < tail.current) &&
+              likelyEcho(phrase, output.current))
+          ) {
+            offset += results.filter((x) => x.isFinal).length;
+            text = "";
+            return;
+          }
+          if (playing) interrupt();
+          text = phrase;
+          caption(text);
+          finish = window.setTimeout(
+            submit,
+            patient ? 1900 : results.every((x) => x.isFinal) ? 850 : 1500,
+          );
+        };
+        rec.onerror = (e: any) => {
+          if (!valid() || rec !== r || e.error === "no-speech") return;
+          reject(
+            e.error === "network"
+              ? "Browser recognition is offline. Choose Groq speech or type instead."
+              : "Speech recognition stopped. Check microphone permissions or choose another input.",
+          );
+        };
+        rec.onend = () => {
+          if (!valid() || rec !== r) return;
+          clearTimeout(finish);
+          submit();
+          r = null;
+          restart = window.setTimeout(recognize, 220);
+        };
+        try {
+          rec.start();
+        } catch {
+          reject("Could not start browser speech. Try another input service.");
+        }
+      }
+      move("listening");
+      recognize();
     } catch (e: any) {
       reject(
         e.name === "NotAllowedError"
           ? "Microphone unavailable. Allow microphone access for this site and retry."
-          : "Microphone unavailable. Check your input device and try again.",
+          : "Microphone unavailable. Check the selected device and try again.",
       );
     }
   }
   function start() {
+    if (connected.current) return interrupt();
+    fail("");
     connected.current = true;
     setActive(true);
-    void listen(phase === "speaking" || phase === "thinking");
+    void listen();
   }
   useEffect(() => {
     const update = () => list(synth?.getVoices() || []);
@@ -370,8 +478,7 @@ export function useVoice(groq: boolean, respond: Turn) {
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", leave);
     return () => {
-      connected.current = false;
-      reset();
+      disconnect();
       synth?.removeEventListener?.("voiceschanged", update);
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", leave);
@@ -391,14 +498,28 @@ export function useVoice(groq: boolean, respond: Turn) {
     muted,
     mode,
     selectMode,
+    device,
+    setDevice,
+    devices,
+    refreshDevices,
+    level,
+    language,
+    setLanguage,
+    soft,
+    setSoft,
+    patient,
+    setPatient,
     browserAvailable: !!Speech,
-    groqAvailable: !!(groq && mime && window.AudioContext),
+    groqAvailable: !!(groq && canCapture),
     synth,
     toggleMute() {
       if (!muted && speech.current) end();
       setMuted(!muted);
     },
     send,
+    testSpeaker() {
+      play("This is HEM AI. You can talk to me and interrupt at any time.");
+    },
     read(text: string) {
       setMuted(false);
       play(text);

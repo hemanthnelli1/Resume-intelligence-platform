@@ -1,7 +1,7 @@
 // Explicit opt-in only. Use a synthetic WAV, never a personal recording.
 // The production check uses Groq transcription and completion quota.
 import { chromium, expect } from "@playwright/test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const live = process.argv.includes("--render");
@@ -10,6 +10,8 @@ if (!existsSync(wav) || !wav.endsWith(".wav"))
   throw Error(
     "Provide HEM_TEST_WAV containing a synthetic question about the resume score.",
   );
+const interrupt = process.env.HEM_INTERRUPT_WAV;
+const expected = interrupt ? 2 : 1;
 const baseURL = live
   ? "https://resume-intelligence-platform.onrender.com"
   : "http://127.0.0.1:5081";
@@ -40,6 +42,49 @@ p.on("response", (r) => {
   if (r.status() >= 400) errors.push(r.status());
 });
 try {
+  if (interrupt) {
+    // Inject two synthetic utterances on one stream. The second starts
+    // when the browser actually starts reading the first response aloud.
+    await p.addInitScript(
+      (clips) => {
+        window.opens = window.releases = window.cuts = 0;
+        const cancel = speechSynthesis.cancel.bind(speechSynthesis);
+        speechSynthesis.cancel = () => {
+          if (speechSynthesis.speaking) window.cuts++;
+          cancel();
+        };
+        navigator.mediaDevices.getUserMedia = async () => {
+          window.opens++;
+          const audio = new AudioContext(),
+            dest = audio.createMediaStreamDestination();
+          await audio.resume();
+          const buffers = await Promise.all(
+            clips.map((chunk) =>
+              audio.decodeAudioData(
+                Uint8Array.from(atob(chunk), (c) => c.charCodeAt(0)).buffer,
+              ),
+            ),
+          );
+          window.say = (i) => {
+            const src = audio.createBufferSource();
+            src.buffer = buffers[i];
+            src.connect(dest);
+            src.start(audio.currentTime + 0.15);
+          };
+          window.say(0);
+          const t = dest.stream.getAudioTracks()[0],
+            stop = t.stop.bind(t);
+          t.stop = () => {
+            window.releases++;
+            stop();
+            audio.close();
+          };
+          return dest.stream;
+        };
+      },
+      [wav, interrupt].map((file) => readFileSync(file).toString("base64")),
+    );
+  }
   if (!live) {
     await p.route("**/api/state*", async (r) => {
       const resp = await r.fetch(),
@@ -51,7 +96,10 @@ try {
       expect(r.request().postDataBuffer().length).toBeGreaterThan(2500);
       await r.fulfill({
         json: {
-          text: "What is my estimated resume score? Answer in five words.",
+          text:
+            clips === 2
+              ? "What can I improve?"
+              : "What is my estimated resume score? Answer in five words.",
         },
       });
     });
@@ -78,15 +126,34 @@ try {
     ).observe(state, { childList: true, subtree: true, characterData: true });
   });
   await b("Start voice").click();
+  if (interrupt) {
+    await p.waitForFunction(
+      () =>
+        window.phases.some(
+          (phase) => phase === "speaking" || phase === "error",
+        ),
+      null,
+      { timeout: 60000 },
+    );
+    if (
+      await p
+        .locator(".caption")
+        .innerText()
+        .then((x) => /error/i.test(x))
+    )
+      throw Error(await p.getByRole("alert").innerText());
+    await p.evaluate(() => window.say(1));
+  }
   const done = await p.waitForFunction(
-    () => {
+    (expected) => {
       const log = window.phases;
       if (log.includes("error")) return "error";
-      return log.includes("speaking") && log.at(-1) === "listening"
+      return log.filter((phase) => phase === "speaking").length === expected &&
+        log.at(-1) === "listening"
         ? "ok"
         : false;
     },
-    null,
+    expected,
     { timeout: 90000 },
   );
   console.log(
@@ -96,10 +163,21 @@ try {
   if ((await done.jsonValue()) !== "ok")
     throw Error(await p.getByRole("alert").innerText());
   await b("End voice call").click();
-  expect(clips).toBe(1);
-  expect(turns).toBe(1);
+  expect(clips).toBe(expected);
+  expect(turns).toBe(expected);
   const state = await (await p.request.get("/api/state")).json();
-  expect(state.messages).toHaveLength(1);
+  expect(state.messages).toHaveLength(expected);
+  if (interrupt) {
+    expect(
+      await p.evaluate(() => [window.opens, window.releases, window.cuts]),
+    ).toEqual([1, 1, 1]);
+    expect(state.messages[1].question).toMatch(/improv/i);
+    expect(state.messages[1].answer.length).toBeGreaterThan(4);
+    expect(state.messages[1].data.sources).toContain("Recent chat");
+    console.log(
+      "Speech interrupted active playback. Two spoken turns shared one microphone and retained call context.",
+    );
+  }
   const message = state.messages[0];
   expect(message.question).toMatch(/score/i);
   const numeric = message.answer.replace(/ninety[- ]eight/gi, "98");

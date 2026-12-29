@@ -315,13 +315,16 @@ def stream(prompt, refresh=False, structured=False):
     raise Unavailable(reason)
 
 
-def transcribe(raw, mime):
+def transcribe(raw, mime, language="auto"):
     """Transient transcription only, with no automatic retries of audio uploads."""
     if "groq" not in providers():
         raise Unavailable(
             "Groq speech is unavailable. Choose browser speech or type instead."
         )
+    if language not in ("auto", "en", "hi", "te", "ta"):
+        raise ValueError("Unsupported speech language.")
     formats = {
+        "audio/wav": ("wav", b"RIFF"),
         "audio/webm": ("webm", b"\x1aE\xdf\xa3"),
         "audio/mp4": ("mp4", b"ftyp"),
         "audio/ogg": ("ogg", b"OggS"),
@@ -329,6 +332,30 @@ def transcribe(raw, mime):
     if mime not in formats or not 100 <= len(raw) <= 1536 * 1024:
         raise ValueError("Unsupported recording. Use a short voice question.")
     ext, signature = formats[mime]
+    if ext == "wav":
+        # Accept the bounded, uncompressed PCM layout emitted by the worklet.
+        import struct
+
+        if (
+            len(raw) > 960044
+            or len(raw) % 2
+            or struct.unpack("<4sI8sIHHIIHH4sI", raw[:44])
+            != (
+                b"RIFF",
+                len(raw) - 8,
+                b"WAVEfmt ",
+                16,
+                1,
+                1,
+                16000,
+                32000,
+                2,
+                16,
+                b"data",
+                len(raw) - 44,
+            )
+        ):
+            raise ValueError("Expected mono 16 kHz WAV audio up to 30 seconds.")
     if not (raw[4:] if ext == "mp4" else raw).startswith(signature):
         raise ValueError("Recording format could not be read.")
     try:
@@ -337,7 +364,10 @@ def transcribe(raw, mime):
             headers=headers("groq"),
             files={"file": ("turn." + ext, raw, mime)},
             data={
-                "model": "whisper-large-v3-turbo",
+                "model": "whisper-large-v3"
+                if ext == "wav"
+                else "whisper-large-v3-turbo",
+                **({"language": language} if language != "auto" else {}),
                 "response_format": "verbose_json",
                 "temperature": "0",
             },

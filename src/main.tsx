@@ -35,6 +35,7 @@ import Landing from "./Landing";
 import "@fontsource/jetbrains-mono/latin-400.css";
 import "./styles.css";
 import "./design.css";
+import "./refine.css";
 const Overview = lazy(() => import("./Overview")),
   Lab = lazy(() => import("./Lab")),
   DNA = lazy(() => import("./DNA")),
@@ -100,6 +101,7 @@ function App() {
     [error, setError] = useState(""),
     [prompt, setPrompt] = useState(""),
     [reportTab, setReportTab] = useState(0),
+    [selectedRole, setSelectedRole] = useState(""),
     [focusLine, setFocusLine] = useState(-1),
     [selection, setSelection] = useState(0);
   const revision = useRef(0),
@@ -139,6 +141,7 @@ function App() {
     }
     if (p !== 9 && p !== 0) setFocusLine(-1);
     if (p !== 12) setPrompt("");
+    if (p !== 4) setSelectedRole("");
     open("");
     show(false);
     setError("");
@@ -202,7 +205,11 @@ function App() {
       const b = await api("bootstrap");
       setTemporaryStorage(!!b.temporaryStorage);
       setSigned(b.signed);
-      if (b.signed) await reload();
+      if (!b.signed && pageIndex() === 12) {
+        await api("auth/guest", { theme });
+        setSigned(true);
+        await reload(0);
+      } else if (b.signed) await reload();
       setReady(true);
     });
     function hash() {
@@ -250,6 +257,11 @@ function App() {
     temporaryStorage,
     busy,
     ask,
+    selectedRole,
+    exploreRole: (role: string) => {
+      setSelectedRole(role);
+      go(4);
+    },
     issues,
     reportTab,
     setReportTab,
@@ -290,6 +302,7 @@ function App() {
     .slice(0, 35);
   return (
     <C.Provider value={ctx}>
+      <div className="ambient" aria-hidden="true" />
       {!ready ? (
         error ? (
           <div className="empty">
@@ -360,7 +373,9 @@ function App() {
                       aria-label={label}
                       aria-current={active ? "page" : undefined}
                       onClick={() => go(i)}
-                      className={active ? "active" : ""}
+                      className={
+                        (active ? "active" : "") + (i === 12 ? " hemNav" : "")
+                      }
                     >
                       <Icon />
                       <span>{label}</span>

@@ -72,9 +72,14 @@ All API paths below start with `/api/`. First GET `bootstrap` and keep the sessi
 | POST | interview | Mode, level, optional version and job, answer history, elapsed seconds, end flag |
 | POST | records/applications, records/journal | Name plus stage and notes, or name and body |
 | POST | records/roadmap, records/milestone | Name and ordered steps, or id, done and proof |
-| POST | ai/transcribe | Authenticated, consent-gated audio/webm, audio/ogg or audio/mp4, bounded to 1.5 MiB. Returns transcript text. |
+| POST | ai/transcribe | Authenticated, consent-gated 16 kHz mono PCM WAV for up to 30 seconds. Legacy audio/webm, audio/ogg and audio/mp4 inputs have a 1.5 MiB limit. Returns transcript text. |
 | POST | ai, ai/check, ai/rewrite | Stream chat, test provider or validate a single-line rewrite |
 | GET | export, diagnostics | Owned data as JSON excluding preview images and vector internals, or protected operational counters |
 | DELETE | remove/KIND/ID | Single versions, jobs, interviews, proofs, journal, applications or roadmaps. Use ID 0 for documents, messages or account. Registered account deletion requires a password. |
 
 Public `/health` and `/status` report service state. `/ready` queries the database. The old templates and `/ask`, `/rewrite` and multipart POST to `/` have been superseded by the new client and API.
+
+
+## Role suggestions
+
+On each version read, match the saved skill graph against 15 built-in role profiles. Require at least two matched skills and one role-specific signal. Full-stack suggestions also require a server or database skill. Sort by the fraction of listed skills present, then the number seen in work or project lines. Break ties by title. Link to a work example if available, prioritizing the line with the most supporting skills. The top three suggestions use the saved snapshot and do not change the resume score. Role questions can include these profiles as a separate HEM AI source when context sharing is enabled.

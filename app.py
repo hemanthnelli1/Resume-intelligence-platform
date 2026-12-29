@@ -189,7 +189,7 @@ def after(r):
             "Referrer-Policy": "no-referrer",
             "X-Frame-Options": "DENY",
             "X-Request-ID": g.rid,
-            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
         }
     )
     if prod:
@@ -379,6 +379,7 @@ def detail(c, v):
     fields = {}
     for t in [db.skills, db.projects, db.nodes, db.edges, db.sections]:
         fields[t.name] = db.rows(c, t, t.c.version == v["id"])[::-1]
+    fields["recommendations"] = a.recommend_roles(fields[db.nodes.name], v["body"])
     return {**v, **fields}
 
 
@@ -1066,6 +1067,18 @@ def retrieve(c, v, j, tool, question):
         sources["Skills"] = [
             s["name"] for s in db.rows(c, db.skills, db.skills.c.version == v["id"])
         ][:50]
+        if tool == "general" and re.search(
+            r"\b(role|roles|appl(?:y|ication)|careers?|positions?|jobs?|suitable)\b",
+            question,
+            re.I,
+        ):
+            ideas = a.recommend_roles(
+                db.rows(c, db.nodes, db.nodes.c.version == v["id"]), v["body"]
+            )
+            sources["Role ideas"] = [
+                {"example": r["role"], "found": r["matched"], "not seen": r["missing"]}
+                for r in ideas
+            ]
         if tool == "versions":
             sources["Versions"] = [
                 (redact(r["name"]), r["score"])
@@ -1196,7 +1209,13 @@ def voice_input():
         abort(403)
     if not request.content_length or request.content_length > 1536 * 1024:
         raise ValueError("Keep voice questions under 30 seconds.")
-    return {"text": ai.transcribe(request.get_data(cache=False), request.mimetype)}
+    return {
+        "text": ai.transcribe(
+            request.get_data(cache=False),
+            request.mimetype,
+            request.headers.get("X-Speech-Language", "auto"),
+        )
+    }
 
 
 @app.post("/api/ai")

@@ -778,3 +778,87 @@ def test_voice_context_stays_within_the_call(monkeypatch):
     assert c.post("/api/ai", json=dict(req, recent=[previous] * 3)).status_code == 400
     assert events(c.post("/api/ai", json=dict(req, voice=False)))[-1]["done"]
     assert "Python" not in prompts[-1]
+
+
+def test_role_ideas_match_evidence_and_exclude_generic_skills():
+    c = login()
+
+    def analyze(body):
+        assert events(c.post("/api/analyze", data={"body": body, "name": "Example"}))[
+            -1
+        ].get("version")
+        return c.get("/api/state").json["active"]
+
+    weak = analyze(
+        "Candidate\nEducation\nExample University\nSkills\nGit SQL Python Communication\nProjects\nWorked with people"
+    )
+    assert all(r["role"] == "Python Developer" for r in weak["recommendations"])
+    assert (
+        a.recommend_roles(
+            [{"key": "Git", "data": [3]}, {"key": "SQL", "data": [3]}], ""
+        )
+        == []
+    )
+    strong = analyze(
+        "Candidate\nSkills\nJava, SQL, Git, JUnit, Spring Boot\nProjects\nBuilt a Java REST API in Spring Boot for students."
+    )
+    best = strong["recommendations"][0]
+    assert (
+        best["role"] == "Java Developer"
+        and best["line"] == 4
+        and best["demonstrated"] == 3
+    )
+    assert best["missing"] == []
+    assert len(strong["recommendations"]) <= 3
+    with app.engine.connect() as conn:
+        sources = app.retrieve(
+            conn, strong, None, "general", "What roles can I apply to?"
+        )
+        assert sources["Role ideas"][0]["example"] == best["role"]
+
+
+def test_voice_pcm_layout_language_and_limits(monkeypatch):
+    import wave
+
+    c = login()
+    c.post("/api/profile", json={"external": True})
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    raw = io.BytesIO()
+    with wave.open(raw, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", ""))
+        wav.writeframes(b"\x00\x01" * 16000)
+    clip = raw.getvalue()
+
+    def post(body, language="en"):
+        return c.post(
+            "/api/ai/transcribe",
+            data=body,
+            content_type="audio/wav",
+            headers={"X-Speech-Language": language},
+        )
+
+    assert post(clip[:-2]).status_code == 400
+    assert post(clip, "invalid").status_code == 400
+    assert post(clip + b"\0" * 960000).status_code == 400
+
+    class Result:
+        status_code = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def json(self):
+            return {"text": "Which roles?"}
+
+    def check(url, **kwargs):
+        assert kwargs["data"]["language"] == "en"
+        assert kwargs["data"]["model"] == "whisper-large-v3"
+        assert kwargs["files"]["file"] == ("turn.wav", clip, "audio/wav")
+        return Result()
+
+    monkeypatch.setattr(ai.requests, "post", check)
+    assert post(clip).json == {"text": "Which roles?"}
+    assert not c.get("/api/state").json["messages"]

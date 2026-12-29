@@ -8,9 +8,13 @@ NEXHEM connects resume lines to projects, skills and target roles. Compare a job
 
 ![NEXHEM sample profile in dark mode](screenshots/nexhem-overview.png)
 
+## Find roles to apply for
+
+Open **Overview** after analyzing a resume. **Roles to explore** lists up to three technology roles, shared skills and terms missing from the resume. Select **See example** to inspect a supporting line or **Explore** to try a new skill in the role comparison. **Check a job description** compares an actual posting. These suggestions depend on example skill profiles and do not establish eligibility or current vacancies.
+
 ## Talk to HEM AI
 
-Open **Explore HEM AI** or use the HEM AI workspace. Enable external AI, choose your input and press **Start voice**. Allow the mic and speak. Pause to send automatically. The assistant replies aloud and listens for your next question. Tap the mic to interrupt or **End call** to stop. For a resume-specific answer, open a saved report or the full sample first.
+Open [HEM AI](https://resume-intelligence-platform.onrender.com/#hem-ai). Use **Test speaker** to check the reply voice. Enable external AI, choose your input and press **Start voice**. Allow the mic and speak. Pause to send automatically. The assistant replies aloud and listens for your next question. Speak during a reply to interrupt. Say “end call” or press **Esc** to stop. For quieter voices, longer pauses, microphone selection or a different language, open **Voice settings** before you start. For a resume-specific answer, open a saved report or the full sample first.
 
 Groq Whisper sends short recordings to Groq through the application server. Browser speech may use its own remote recognition provider. Review [voice privacy, limits and citation behavior](AI_INTEGRATION.md) before starting.
 

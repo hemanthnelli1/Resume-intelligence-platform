@@ -21,7 +21,7 @@ export default function Help() {
           ],
           [
             "Why is voice unavailable?",
-            "Enable external AI, choose a speech service, then press Start voice and allow the microphone. Pause after a question to send it. HEM AI speaks back and listens again. Tap the mic to interrupt, or End call to stop. Groq transcribes short recordings. Browser speech may use its own remote service.",
+            "Enable external AI, choose a speech service, then press Start voice and allow the microphone. Pause after a question to send it. HEM AI speaks back and listens again. Start speaking to interrupt. Say “end call” or press Esc to stop. Try Voice settings for your language, a quieter voice or longer pauses. Your microphone stays on during the call and closes when you leave the tab. Groq transcribes short recordings. Browser speech may use its own remote service.",
             12,
           ],
           [

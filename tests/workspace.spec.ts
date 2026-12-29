@@ -51,7 +51,7 @@ test.afterEach(async ({ page: p }, info) => {
   }
   expect(session.temporaryStorage).toBe(false);
 });
-test("preview, graph, all pages and responsive themes @public-demo", async ({
+test("preview, role evidence, graph, all pages and responsive themes @public-demo", async ({
   page: p,
 }) => {
   const errors: string[] = [];
@@ -87,6 +87,26 @@ test("preview, graph, all pages and responsive themes @public-demo", async ({
   await button(p, "Explore full sample").click();
   await expect(p.getByText("Score breakdown")).toBeVisible();
   await shot(p, "overview");
+  const cards = p.locator(".roleCards article");
+  await expect(cards.first()).toBeVisible({ timeout: 30000 });
+  const role = await cards.first().locator("h3").innerText();
+  await cards
+    .first()
+    .getByRole("button", { name: /View evidence/ })
+    .click();
+  await expect(p.locator(".paper")).toBeVisible();
+  await nav(p, 0);
+  await cards
+    .first()
+    .getByRole("button", { name: "Explore " + role })
+    .click();
+  await expect(p.getByLabel("Role to explore")).toHaveValue(role);
+  await button(p, "Run simulation").click();
+  await expect(p.getByText("What-if coverage")).toBeVisible();
+  await nav(p, 0);
+  await button(p, "Talk to HEM AI").click();
+  await expect(button(p, "Enable external AI")).toBeVisible();
+
   await nav(p, 2);
   await expect(p.getByText("Career DNA · Skill map")).toBeVisible();
   await shot(p, "dna");
@@ -437,7 +457,9 @@ test("microphone denial, real analyser with synthetic input, transcript, speech 
     w.SpeechRecognition = class {
       onresult: any;
       start() {
+        w.rec = this;
         const a: any = [{ transcript: "Explain my score" }];
+        w.first = a;
         a.isFinal = true;
         this.onresult({ resultIndex: 0, results: [a] });
         this.onresult({ resultIndex: 0, results: [a] });
@@ -490,9 +512,21 @@ test("microphone denial, real analyser with synthetic input, transcript, speech 
   });
   expect(await p.evaluate(() => (window as any).spoke)).toBe("Test response");
   await expect(p.locator(".spokenSource")).toHaveText("[Skills]");
-  expect(await p.evaluate(() => (window as any).closes)).toBe(1);
-  await p.evaluate(() => (window as any).speaking.onend());
+  expect(await p.evaluate(() => (window as any).closes)).toBe(0);
+  await p.evaluate(() => {
+    const w = window as any,
+      previous = w.speaking;
+    const second: any = [{ transcript: "What can I improve?" }];
+    second.isFinal = false;
+    w.rec.onresult({ results: [w.first, second] });
+    previous.onend();
+    second.isFinal = true;
+    w.rec.onresult({ results: [w.first, second] });
+  });
+  await expect(p.locator(".caption")).toHaveText("listening");
+  expect(await p.evaluate(() => (window as any).cancelled)).toBe(true);
   await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1].question).toBe("What can I improve?");
   expect(sent[1].recent).toEqual([
     { question: "Explain my score", answer: "Test response" },
   ]);
@@ -510,10 +544,10 @@ test("microphone denial, real analyser with synthetic input, transcript, speech 
   expect(sent).toHaveLength(2);
   expect(
     await p.evaluate(() => [(window as any).closes, (window as any).cancelled]),
-  ).toEqual([4, true]);
+  ).toEqual([2, true]);
 });
 
-test("recorded voice uses real MediaRecorder, stops on silence and cancels a late transcription", async ({
+test("live PCM detects speech over playback on one mic, sends after silence and cancels a late transcription", async ({
   page: p,
 }) => {
   await p.addInitScript(() => {
@@ -522,11 +556,17 @@ test("recorded voice uses real MediaRecorder, stops on silence and cancels a lat
     navigator.mediaDevices.getUserMedia = async () => {
       w.recordings++;
       const ac = new AudioContext(),
-        out = ac.createMediaStreamDestination(),
-        src = ac.createOscillator();
-      src.connect(out);
-      src.start();
-      src.stop(ac.currentTime + 0.9);
+        out = ac.createMediaStreamDestination();
+      w.say = () => {
+        const src = ac.createOscillator();
+        src.type = "triangle";
+        src.frequency.setValueAtTime(140, ac.currentTime);
+        src.frequency.linearRampToValueAtTime(260, ac.currentTime + 0.9);
+        src.connect(out);
+        src.start(ac.currentTime + 0.15);
+        src.stop(ac.currentTime + 1);
+      };
+      w.say();
       await ac.resume();
       const t = out.stream.getAudioTracks()[0],
         stop = t.stop.bind(t);
@@ -559,7 +599,9 @@ test("recorded voice uses real MediaRecorder, stops on silence and cancels a lat
     questions = 0;
   await p.route("**/api/ai/transcribe", async (r) => {
     const req = r.request();
-    expect(req.headers()["content-type"]).toContain("audio/webm");
+    expect(req.headers()["content-type"]).toContain("audio/wav");
+    expect(req.headers()["x-speech-language"]).toBe("en");
+    expect(req.postDataBuffer()?.readUInt32LE(24)).toBe(16000);
     expect(req.postDataBuffer()?.length).toBeGreaterThan(800);
     clips++;
     if (clips === 2) await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -585,13 +627,19 @@ test("recorded voice uses real MediaRecorder, stops on silence and cancels a lat
     timeout: 10000,
   });
   expect(await p.evaluate(() => (window as any).spoken)).toBe("Use examples.");
-  await button(p, "Interrupt and listen").click();
+  await p.waitForTimeout(450);
+  await expect(p.locator(".caption")).toHaveText("speaking");
+  await p.evaluate(() => (window as any).say());
+  await expect(p.locator(".caption")).toHaveText("listening", {
+    timeout: 1200,
+  });
+  expect(await p.evaluate(() => (window as any).recordings)).toBe(1);
   await expect.poll(() => clips, { timeout: 10000 }).toBe(2);
   await p.keyboard.press("Escape");
   await expect(button(p, "Start voice")).toBeVisible();
   await p.waitForTimeout(1350);
   expect(questions).toBe(1);
-  expect(await p.evaluate(() => (window as any).released)).toBe(2);
+  expect(await p.evaluate(() => (window as any).released)).toBe(1);
 });
 test("small screens, tablet and accessible mobile navigation", async ({
   page: p,
@@ -691,4 +739,15 @@ test("real PDF and DOCX upload, preview, replacement, cancellation and retry", a
   await expect(p.locator(".fileInfo")).toContainText("replacement.docx");
   await button(p, "Skills").click();
   await expect(p.locator(".skillRows")).toContainText("Docker");
+});
+
+test("direct voice link asks for permission before starting @public-demo", async ({
+  page: p,
+}) => {
+  await p.goto("/?voice#hem-ai");
+  await expect(button(p, "Enable external AI")).toBeVisible();
+  await expect(button(p, "Start voice")).toBeDisabled();
+  await expect(p.locator(".caption")).toHaveText("idle");
+  await p.getByText("Voice settings", { exact: true }).click();
+  await expect(p.getByLabel("Spoken language")).toBeVisible();
 });

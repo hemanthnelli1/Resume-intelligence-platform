@@ -1,4 +1,5 @@
-import { useOS, Go, Panel, Ring, percent, save, Tabs, Empty } from "./core";
+import { Coach, RoleGuide } from "./RoleGuide";
+import { useOS, Ring, percent, save, Tabs, Empty } from "./core";
 import { Issue, Alignment, Skills, Breakdown } from "./Results";
 import { Xray } from "./Lab";
 import { NumberTicker } from "./vendor/NumberTicker";
@@ -67,9 +68,8 @@ export default function Overview() {
     <>
       <div className="between fileInfo">
         <span>
-          {v.name} · {d.rubric || "Legacy rubric"} ·{" "}
-          {d.stage || "Unspecified stage"}
-          {d.inferred ? " (inferred)" : ""}
+          {v.name} · {d.stage || "Unspecified stage"}
+          {d.inferred ? " (estimated)" : ""}
         </span>
         <button
           className="link"
@@ -77,7 +77,13 @@ export default function Overview() {
             save(
               "nexhem-report.json",
               JSON.stringify(
-                { name: v.name, score: v.score, analysis: d, job: match },
+                {
+                  name: v.name,
+                  score: v.score,
+                  analysis: d,
+                  roles: v.recommendations,
+                  job: match,
+                },
                 null,
                 2,
               ),
@@ -96,38 +102,49 @@ export default function Overview() {
       />
       {active === 0 ? (
         <div className="report printable">
-          <div className="scoreLine">
-            <div className="scoreDial">
-              <Ring n={v.score} size={168} />
+          <div className="brief">
+            <div className="scoreLine">
+              <div className="scoreDial">
+                <Ring n={v.score} size={144} />
+                <div>
+                  {matchMedia("(prefers-reduced-motion: reduce)").matches ? (
+                    v.score
+                  ) : (
+                    <NumberTicker value={v.score} />
+                  )}
+                  <small>/ 100</small>
+                </div>
+              </div>
               <div>
-                {matchMedia("(prefers-reduced-motion: reduce)").matches ? (
-                  v.score
-                ) : (
-                  <NumberTicker value={v.score} />
+                <div className="kicker">Estimated resume score</div>
+                <h2>{quality}</h2>
+                <p>
+                  {v.skills.length} skills found ·{" "}
+                  {groups.length
+                    ? groups.length +
+                      (groups.length === 1
+                        ? " area to review"
+                        : " areas to review")
+                    : "No priority fixes"}
+                </p>
+                <small>
+                  Estimated from readability, structure and evidence. Employer
+                  screening systems vary.
+                </small>
+                {match && (
+                  <button
+                    className="link jobSlice"
+                    onClick={() => setReportTab(4)}
+                  >
+                    {percent(match.compatibility)} job match · {job.name}{" "}
+                    <ArrowRight />
+                  </button>
                 )}
-                <small>/ 100</small>
               </div>
             </div>
-            <div>
-              <div className="kicker">Estimated ATS compatibility score</div>
-              <h2>{quality}</h2>
-              <p>
-                {issues.length
-                  ? issues[0].fix
-                  : "No issues detected by this rubric. Confirm that every claim is accurate."}
-              </p>
-              <small>
-                Rule-based estimate. Employers use different screening systems.
-              </small>
-            </div>
-            {match && (
-              <button className="jobSlice" onClick={() => setReportTab(4)}>
-                <small>Job match</small>
-                <strong>{percent(match.compatibility)}</strong>
-                <span>{job.name} ↗</span>
-              </button>
-            )}
+            <Coach />
           </div>
+          <RoleGuide />
           <div className="columns">
             <section>
               <div className="between">
@@ -136,13 +153,37 @@ export default function Overview() {
                   All {issues.length} <ArrowRight />
                 </button>
               </div>
-              {issues.slice(0, 3).map((x, i) => (
-                <Issue x={x} key={i} />
-              ))}
+              {groups.slice(0, 3).map((group) => {
+                const rows = issues.filter((x) => groupOf(x) === group),
+                  first = rows[0];
+                return (
+                  <div className="nextFix" key={group}>
+                    <h3>
+                      {group}{" "}
+                      <small>
+                        {rows.length > 1
+                          ? rows.length + " findings"
+                          : first.section}
+                      </small>
+                    </h3>
+                    {first.line >= 0 && <blockquote>{first.text}</blockquote>}
+                    <p>{first.fix}</p>
+                    <button
+                      className="link"
+                      onClick={() => editLine(first.line)}
+                    >
+                      {first.line >= 0
+                        ? "Edit line " + (first.line + 1)
+                        : "Edit resume"}{" "}
+                      <ArrowRight />
+                    </button>
+                  </div>
+                );
+              })}
               {!issues.length && <p>No flags on this version.</p>}
               <button className="link simulationLink" onClick={() => go(9)}>
                 <SlidersHorizontal />
-                Simulate edits in Resume Studio
+                Preview changes in Resume Studio
               </button>
             </section>
             <section>

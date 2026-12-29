@@ -111,6 +111,13 @@ ASSOCIATIONS = {
     "Network Security": ["Computer Networks"],
 }
 ROLES = {
+    "Python Developer": "Python Flask SQL Git REST API Testing",
+    "Java Developer": "Java Spring Boot SQL Git JUnit REST API",
+    "Data Analyst": "SQL Excel Data Analysis Tableau Power BI Data Visualization",
+    "Data Engineer": "SQL Python ETL Spark Kafka Data Modeling",
+    "Android Developer": "Android Kotlin Java Git REST API",
+    "iOS Developer": "iOS Swift Git REST API Testing",
+    "Test Automation Engineer": "Testing Selenium Pytest Postman Git",
     "AI/ML Engineer": "Python Machine Learning PyTorch SQL Statistics Docker",
     "Full-Stack Developer": "JavaScript React Node.js SQL Git REST API",
     "Backend Engineer": "Python SQL PostgreSQL Docker REST API Redis",
@@ -120,6 +127,74 @@ ROLES = {
     "Data Scientist": "Python Statistics Machine Learning SQL Pandas Data Visualization",
     "Cybersecurity Engineer": "Computer Networks Linux Python Incident Response Network Security",
 }
+
+
+# Titles need field-specific support. Generic tools alone provide little signal.
+ROLE_SIGNALS = {
+    "Python Developer": "Python",
+    "Java Developer": "Java",
+    "Data Analyst": "Data Analysis Tableau Power BI Data Visualization",
+    "Data Engineer": "ETL Spark Kafka Data Modeling",
+    "Android Developer": "Android Kotlin",
+    "iOS Developer": "iOS Swift",
+    "Test Automation Engineer": "Selenium Pytest",
+    "AI/ML Engineer": "Machine Learning PyTorch",
+    "Full-Stack Developer": "React JavaScript",
+    "Backend Engineer": "PostgreSQL REST API Redis",
+    "Frontend Engineer": "React HTML CSS TypeScript",
+    "Cloud Engineer": "AWS Terraform Kubernetes",
+    "DevOps Engineer": "CI/CD Kubernetes Terraform GitHub Actions",
+    "Data Scientist": "Statistics Machine Learning Pandas",
+    "Cybersecurity Engineer": "Incident Response Network Security",
+}
+
+
+@lru_cache(maxsize=1)
+def role_profiles():
+    return [
+        (role, detect(profile), set(detect(ROLE_SIGNALS[role])))
+        for role, profile in ROLES.items()
+    ]
+
+
+def recommend_roles(nodes, body):
+    """Rank example profiles by skill overlap and show supporting resume lines."""
+    evidence = {n["key"]: n["data"] for n in nodes if n["data"]}
+    work = {
+        e["line"] for e in segment(body) if e["section"] in {"Projects", "Experience"}
+    }
+    ideas = []
+    for title, target, signals in role_profiles():
+        matched = [skill for skill in target if skill in evidence]
+        if len(matched) < 2 or not signals.intersection(matched):
+            continue
+        if title == "Full-Stack Developer" and not {
+            "Node.js",
+            "REST API",
+            "SQL",
+        }.intersection(matched):
+            continue
+        counts = Counter(line for skill in matched for line in evidence[skill])
+        line = max(counts, key=lambda i: (i in work, counts[i], -i))
+        ideas.append(
+            dict(
+                role=title,
+                matched=matched,
+                missing=[s for s in target if s not in evidence],
+                line=line,
+                demonstrated=sum(
+                    bool(work.intersection(evidence[skill])) for skill in matched
+                ),
+            )
+        )
+    return sorted(
+        ideas,
+        key=lambda r: (
+            -len(r["matched"]) / (len(r["matched"]) + len(r["missing"])),
+            -r["demonstrated"],
+            r["role"],
+        ),
+    )[:3]
 
 
 def segment(body):

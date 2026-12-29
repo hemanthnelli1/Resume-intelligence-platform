@@ -1,0 +1,780 @@
+/* Warm paper, graphite and garnet. The two fixed layers drift independently. */
+:root:not([data-theme="light"]) {
+  --bg: #101014;
+  --panel: #1a191f;
+  --raised: #212127;
+  --line: #37353e;
+  --text: #f7f3ef;
+  --muted: #b8b5be;
+  --aqua: #e2aba7;
+  --accent: #c98581;
+  --cyan: #b0c0d6;
+  --violet: #adb9ce;
+  --green: #97bda9;
+  --warn: #ddb780;
+  --bad: #e99a9a;
+  --deep: #2a1e25;
+  --red: #a44a57;
+  --redInk: #e0a09f;
+  --tint: #bd65751e;
+}
+[data-theme="light"] {
+  --aqua: #8b3641;
+  --accent: #9e4653;
+  --cyan: #3d5777;
+  --line: #d9d2d3;
+  --bg: #f7f5f3;
+}
+#root {
+  isolation: isolate;
+}
+.ambient,
+.ambient::before,
+.ambient::after {
+  position: fixed;
+  pointer-events: none;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+.ambient::before,
+.ambient::after {
+  content: "";
+  position: absolute;
+  inset: -18%;
+  will-change: transform;
+  background:
+    radial-gradient(ellipse 44% 46% at 65% 27%, #702b3c59, transparent 100%),
+    radial-gradient(ellipse 31% 40% at 19% 77%, #43446747, transparent 99%);
+  animation: fieldDrift 19s ease-in-out infinite alternate;
+}
+.ambient::after {
+  background:
+    radial-gradient(ellipse 29% 45% at 87% 74%, #73374a42, transparent 99%),
+    radial-gradient(ellipse 44% 36% at 27% 17%, #293a4b55, transparent);
+  animation: fieldDrift 25s -8s ease-in-out infinite alternate-reverse;
+}
+[data-theme="light"] .ambient {
+  opacity: 0.25;
+}
+@keyframes fieldDrift {
+  0% {
+    transform: translate3d(-11%, 3%, 0) rotate(-8deg);
+  }
+  50% {
+    transform: translate3d(4%, 10%, 0) scale(1.12);
+  }
+  100% {
+    transform: translate3d(11%, -8%, 0) rotate(10deg);
+  }
+}
+body {
+  font-size: 15px;
+  letter-spacing: -0.012em;
+}
+:is(button, label, select, input, textarea) {
+  letter-spacing: -0.005em;
+}
+:is(h1, h2, h3, .assistantPage > .between h1) {
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+main :is(h1, h2, h3) {
+  font-family: var(--display);
+}
+.shell :is(.kicker, .eyebrow),
+.heading .eyebrow,
+aside nav small,
+.soundscape .caption {
+  font:
+    600 13px/1.45 Inter,
+    sans-serif;
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+.shell .heading .eyebrow,
+aside nav small {
+  color: var(--muted);
+}
+.stage .top {
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(16px);
+}
+aside nav button.hemNav {
+  margin-block: 10px;
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--red) 20%, var(--panel)),
+    var(--panel)
+  );
+  font-weight: 650;
+  color: var(--redInk);
+  border: 1px solid color-mix(in srgb, var(--red) 55%, var(--line));
+}
+aside nav button.hemNav svg {
+  width: 20px;
+  height: 20px;
+}
+aside nav small {
+  font-weight: 500;
+  font-size: 12px;
+}
+.stage main.route0 {
+  max-width: 1580px;
+  padding-top: 24px;
+}
+.route0 .heading {
+  margin-bottom: 8px;
+}
+.route0 .fileInfo {
+  margin: 0;
+  gap: 10px;
+}
+.route0 .fileInfo span {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.route0 .switches {
+  margin: 7px 0 22px;
+  gap: 2px 24px;
+}
+.switches button {
+  font-weight: 550;
+}
+.report .brief {
+  display: grid;
+  grid-template-columns: 1.26fr 1fr;
+  gap: 18px;
+}
+.brief > *,
+.roleCards article,
+.report .columns:not(.secondary) > section {
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+}
+.brief .scoreLine {
+  grid-template-columns: auto 1fr;
+  padding: 27px 30px;
+  gap: 30px;
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--panel) 80%, var(--deep)),
+    color-mix(in srgb, var(--panel) 74%, transparent)
+  );
+}
+.brief .scoreDial {
+  margin: 7px;
+}
+.scoreDial::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 100%;
+  background: repeating-conic-gradient(
+    var(--redInk) 0deg 0.75deg,
+    transparent 1deg 5deg
+  );
+  mask: radial-gradient(closest-side, transparent 92%, #000 93%);
+  opacity: 0.65;
+}
+.brief .scoreDial > div:nth-child(2) {
+  font-size: 48px;
+  letter-spacing: -0.045em;
+}
+.brief .scoreLine h2 {
+  font-size: clamp(24px, 2.1vw, 32px);
+  letter-spacing: -0.035em;
+  margin: 5px 0;
+}
+.brief .scoreLine p {
+  font-size: 15px;
+  margin: 6px 0;
+  line-height: 1.5;
+}
+.brief .scoreLine small {
+  display: block;
+  line-height: 1.55;
+  max-width: 41ch;
+}
+.brief .jobSlice {
+  display: flex;
+  flex-direction: row;
+  min-height: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  margin-top: 10px;
+  border: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.brief .coach {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  background: linear-gradient(110deg, #251921 10%, #3e202c 65%, #622935);
+  color: #fcf6f3;
+  border-color: #74424b;
+}
+.coachBrand {
+  font: 700 16px var(--display);
+  letter-spacing: 0.02em;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  color: #ecc0b9;
+}
+.coachBrand svg {
+  height: 23px;
+  width: 23px;
+}
+.coach h2 {
+  font-size: clamp(21px, 1.8vw, 28px);
+  margin: 12px 0 5px;
+  max-width: 82%;
+}
+.coach p {
+  margin: 0 0 20px;
+  color: #edd0cf;
+  max-width: 80%;
+  font-size: 14px;
+}
+.coach button.solid {
+  background: #f1dbd3;
+  color: #491d29;
+  border: 0;
+  font-weight: 650;
+  border-radius: 10px;
+  padding: 11px 16px;
+}
+.coach button.solid:hover:not(:disabled) {
+  background: #fff3ed;
+  color: #491d29;
+}
+.coach .ribbon {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  z-index: -1;
+  mask: linear-gradient(95deg, transparent 12%, #0002 51%, #000 80%);
+  pointer-events: none;
+}
+.ribbon g {
+  transform-origin: 80% 60%;
+  animation: voiceRibbon 8s ease-in-out infinite alternate;
+}
+.ribbon g + g {
+  animation: voiceRibbon 11s -5s ease-in-out infinite alternate-reverse;
+}
+@keyframes voiceRibbon {
+  to {
+    transform: translate(4%, 6%) rotate(-14deg) scaleY(0.74);
+  }
+}
+.roleGuide {
+  margin: 28px 0;
+}
+.roleGuide h2,
+.report .columns h2 {
+  font-size: 23px;
+  font-weight: 650;
+  margin: 0;
+}
+.roleGuide > p {
+  font-size: 14px;
+  margin: 1px 0 16px;
+}
+.roleCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr));
+  gap: 16px;
+}
+.roleCards article {
+  --swatch: var(--redInk);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 19px 21px 15px;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--swatch) 7%, var(--panel)),
+    color-mix(in srgb, var(--panel) 82%, transparent) 75%
+  );
+}
+.roleCards article:nth-child(2) {
+  --swatch: var(--cyan);
+}
+.roleCards article:nth-child(3) {
+  --swatch: var(--warn);
+}
+.roleCards header,
+.roleCount {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.roleCards header span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 11px;
+  color: var(--swatch);
+  background: color-mix(in srgb, var(--swatch) 11%, transparent);
+}
+.roleCards header svg {
+  width: 21px;
+  height: 21px;
+}
+.roleCards h3,
+.nextFix h3 {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.3;
+  margin: 0;
+  letter-spacing: -0.023em;
+}
+.roleCount {
+  color: var(--swatch);
+  font-size: 13px;
+  font-weight: 550;
+  margin: 4px 0;
+}
+.roleCount span {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+}
+.roleCount i {
+  height: 5px;
+  border-radius: 3px;
+  flex: 1;
+  background: var(--line);
+}
+.roleCount .found {
+  background: currentColor;
+}
+.roleCards p,
+.nextFix p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+}
+.roleCards p b {
+  font-weight: 550;
+  color: var(--text);
+  margin-right: 5px;
+}
+.roleCards .between {
+  margin-top: auto;
+  padding-top: 8px;
+  gap: 6px;
+}
+.roleCards button {
+  font-size: 13px;
+  min-height: 36px;
+  padding: 7px 11px;
+}
+.roleCards button.link {
+  padding-inline: 0;
+  color: var(--swatch);
+}
+.report .columns {
+  gap: 18px;
+  padding: 0;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
+}
+.report .columns:not(.secondary) > section {
+  padding: 24px;
+}
+.report .columns.secondary {
+  margin-top: 24px;
+  padding: 22px 6px;
+  gap: 32px;
+}
+.nextFix {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.nextFix h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+.nextFix small {
+  font:
+    400 13px Inter,
+    sans-serif;
+  color: var(--muted);
+}
+.nextFix blockquote {
+  font-size: 14px;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  border-left: 2px solid var(--red);
+  padding: 6px 14px;
+  margin: 10px 0;
+}
+.nextFix button {
+  min-height: 28px;
+  margin-top: 8px;
+  padding: 0;
+  font-weight: 500;
+}
+.report .breakdown summary {
+  font-size: 15px;
+}
+/* Keep call controls in view, with device settings available on demand. */
+.voiceGrid .soundscape {
+  background:
+    radial-gradient(ellipse at 53% 115%, #54253199, transparent 70%), #14121bca;
+}
+.soundscape .caption,
+.soundscape small,
+.soundscape .voiceCue,
+.soundscape .micMeter {
+  color: #e2d8dc;
+}
+.soundscape .caption {
+  text-transform: capitalize;
+}
+.soundscape .caption i {
+  box-shadow: none;
+}
+.voiceGrid .orbCanvas {
+  height: clamp(220px, 37vh, 410px);
+}
+.voiceGrid .soundscape .controls button:not(.hangup, .startLive) {
+  color: #efcdc6;
+  background: #30232b;
+  border-color: #654451;
+}
+.soundTools {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px 22px;
+  flex-wrap: wrap;
+  width: 92%;
+  color: #eac1be;
+}
+.soundTools button.link,
+.soundTools details summary {
+  font:
+    550 14px/1.5 Inter,
+    sans-serif;
+  color: #eac1be;
+  background: transparent;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  min-height: 32px;
+}
+.soundTools details {
+  border: 0;
+  padding: 0;
+  max-width: 100%;
+}
+.soundTools details[open] {
+  width: min(430px, 100%);
+}
+.soundTools summary {
+  margin: 0;
+}
+.soundTools .voiceChoices {
+  margin: 10px auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  max-width: 100%;
+  gap: 12px;
+  align-items: start;
+}
+.soundTools label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #e7dfe4;
+  text-align: left;
+  font-size: 13px;
+}
+.soundTools label:has(select) {
+  display: grid;
+}
+.soundTools .voiceChoices label select {
+  width: 100%;
+  max-width: 100%;
+  background: #26232d;
+  color: #fff4f3;
+  border-color: #534454;
+}
+.micMeter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.micMeter meter {
+  width: 138px;
+  height: 12px;
+}
+.micMeter meter::-webkit-meter-optimum-value {
+  background: #c27a82;
+}
+.signature,
+.front > .signature {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 44px;
+  grid-template-rows: auto auto;
+  padding: 26px 0 30px;
+  gap: 4px 30px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+.signature .credit {
+  display: contents;
+}
+.signature .credit span {
+  grid-area: 1/1;
+  font:
+    500 13px Inter,
+    sans-serif;
+  letter-spacing: 0;
+  color: var(--muted);
+  gap: 9px;
+}
+.signature .credit svg {
+  width: 26px;
+}
+.signature .creditRule,
+.signature .creatorBars {
+  display: none;
+}
+.signature .credit button {
+  grid-area: 1/3/3/4;
+}
+.signature .credit button svg {
+  width: 17px;
+}
+.signature .creator {
+  grid-area: 2/1;
+  width: min(226px, 92%);
+  margin: 0;
+  aspect-ratio: 8/1;
+}
+.signature .creator i {
+  width: 4px;
+}
+.signature .creatorLinks {
+  grid-area: 1/2/3/3;
+}
+.signature .creatorLinks nav {
+  gap: 22px;
+}
+.signature .creatorLinks nav a {
+  font-size: 14px;
+  letter-spacing: 0;
+}
+@media (max-width: 1210px) {
+  .brief .scoreLine {
+    padding: 22px;
+    gap: 22px;
+  }
+  .brief .coach {
+    padding: 22px;
+  }
+  .brief .scoreDial .ring {
+    width: 116px !important;
+    height: 116px !important;
+  }
+  .brief .scoreDial > div:nth-child(2) {
+    font-size: 40px;
+  }
+  .roleCards article {
+    padding: 16px;
+  }
+}
+@media (max-width: 1120px) and (min-width: 841px) {
+  .report .brief {
+    grid-template-columns: 1.1fr 0.9fr;
+  }
+  .roleCards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .roleCards article {
+    padding: 15px 12px;
+  }
+  .roleCards h3 {
+    font-size: 16px;
+  }
+  .roleCards button {
+    font-size: 12px;
+  }
+  .roleCards header span {
+    display: none;
+  }
+  .report .columns:not(.secondary) > section {
+    padding: 18px;
+  }
+}
+@media (max-width: 900px) {
+  .report .brief,
+  .report .columns {
+    grid-template-columns: 1fr;
+  }
+  .roleCards {
+    grid-template-columns: 1fr;
+  }
+  .brief .coach {
+    padding: 20px;
+  }
+  .coach h2,
+  .coach p {
+    max-width: 75%;
+  }
+  .brief .scoreLine {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    text-align: left;
+  }
+  .brief .scoreLine .kicker {
+    justify-content: flex-start;
+  }
+  .signature,
+  .front > .signature {
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto auto;
+    gap: 6px;
+  }
+  .signature .credit button {
+    grid-area: 1/2/3/3;
+  }
+  .signature .creatorLinks {
+    grid-area: 3/1/4/-1;
+    margin-top: 10px;
+  }
+  .signature .creator {
+    width: min(180px, 95%);
+  }
+}
+@media (max-width: 570px) {
+  .route0 .switches {
+    gap: 0 16px;
+  }
+  .route0 .switches button {
+    font-size: 13px;
+    min-height: 38px;
+    padding: 8px 0;
+  }
+  .route0 .heading .row {
+    gap: 7px;
+  }
+  .route0 .heading .row button {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .brief .scoreLine {
+    padding: 16px;
+    gap: 14px;
+  }
+  .brief .scoreDial .ring {
+    width: 85px !important;
+    height: 85px !important;
+  }
+  .brief .scoreDial > div:nth-child(2) {
+    font-size: 30px;
+  }
+  .brief .scoreDial small {
+    font-size: 11px;
+  }
+  .brief .scoreLine h2 {
+    font-size: 20px;
+  }
+  .brief .scoreLine p {
+    font-size: 13px;
+  }
+  .brief .scoreLine .kicker,
+  .brief .scoreLine small {
+    font-size: 12px;
+  }
+  .brief .jobSlice {
+    font-size: 12px;
+    flex-wrap: nowrap;
+  }
+  .report .columns:not(.secondary) > section {
+    padding: 18px;
+  }
+  .roleGuide .between {
+    gap: 0;
+  }
+  .roleCards .between button {
+    min-height: 42px;
+  }
+  .roleCards h3 {
+    font-size: 17px;
+  }
+  .coach h2,
+  .coach p {
+    max-width: 87%;
+  }
+  .soundTools .voiceChoices {
+    grid-template-columns: 1fr;
+  }
+  .voiceGrid:has(.consent) .conversation {
+    grid-row: 1;
+    border-radius: 15px 15px 0 0;
+  }
+  .voiceGrid:has(.consent) .soundscape {
+    border-radius: 0 0 15px 15px;
+  }
+  .voiceGrid .consent {
+    padding-bottom: 0;
+    gap: 12px;
+  }
+  .voiceGrid .orbCanvas {
+    height: 220px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambient::before,
+  .ambient::after,
+  .ribbon g {
+    animation: none;
+  }
+}
+@media print {
+  .ambient,
+  .brief .coach,
+  .signature {
+    display: none !important;
+  }
+  .report .brief {
+    grid-template-columns: 1fr;
+  }
+  .roleCards article,
+  .brief .scoreLine,
+  .report .columns:not(.secondary) > section {
+    background: white;
+    break-inside: avoid;
+  }
+}

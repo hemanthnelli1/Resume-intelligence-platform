@@ -10,9 +10,12 @@ export default defineConfig({
         const notices = [
           "src/vendor/NumberTicker-LICENSE.md",
           "src/vendor/Magnet-LICENSE.md",
-          "node_modules/@fontsource-variable/manrope/LICENSE",
-          "node_modules/@fontsource-variable/space-grotesk/LICENSE",
+          "node_modules/@fontsource-variable/inter/LICENSE",
+          "node_modules/@fontsource-variable/dm-sans/LICENSE",
           "node_modules/@fontsource/jetbrains-mono/LICENSE",
+          "node_modules/@ozymandiasthegreat/vad/LICENSE",
+          "node_modules/@ozymandiasthegreat/vad/AUTHORS",
+          "node_modules/@ozymandiasthegreat/vad/PATENTS",
         ];
         this.emitFile({
           type: "asset",

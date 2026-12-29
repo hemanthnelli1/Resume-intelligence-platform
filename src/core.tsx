@@ -617,7 +617,7 @@ export function Signature() {
           {[
             ["GitHub", "https://github.com/hemanthnelli1"],
             ["LinkedIn", "https://linkedin.com/in/hemanthnelli"],
-            ["Portfolio", "https://hemanthnelliportfolio.vercel.app/"],
+            ["Portfolio", "https://hemanthnelli.vercel.app/"],
           ].map(([title, url]) => (
             <a href={url} target="_blank" key={url} rel="noreferrer">
               {title} <ArrowUpRight />

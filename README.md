@@ -1,6 +1,6 @@
 # NEXHEM · Career Intelligence OS
 
-**Understand. Evolve. Outperform.** Built by [Nelli Hemanth](https://hemanthnelliportfolio.vercel.app/).
+**Understand. Evolve. Outperform.** Built by [Nelli Hemanth](https://hemanthnelli.vercel.app/).
 
 [Open NEXHEM on Render](https://resume-intelligence-platform.onrender.com/) · [Check deployment readiness](https://resume-intelligence-platform.onrender.com/ready)
 
